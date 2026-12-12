@@ -30,6 +30,16 @@ int main(void) {
   assert(received_size == sizeof(message) - 1u);
   assert(memcmp(received, message, received_size) == 0);
 
+  {
+    const uint8_t split_frame[] = {0u, 0u, 0u, 3u, 'a', 'b', 'c'};
+    assert(send(sockets[0], split_frame, 5u, 0) == 5);
+    assert(haip_unix_rx_read(sockets[1], &rx, &received_size) == HA_ERR_BUSY);
+    assert(send(sockets[0], split_frame + 5u, 2u, 0) == 2);
+    assert(haip_unix_rx_read(sockets[1], &rx, &received_size) == HA_OK);
+    assert(received_size == 3u);
+    assert(memcmp(received, "abc", 3u) == 0);
+  }
+
   assert(haip_unix_tx_init(&tx, message, sizeof(message) - 1u, 8u) == HA_ERR_LIMIT);
   (void)close(sockets[0]);
   (void)close(sockets[1]);
