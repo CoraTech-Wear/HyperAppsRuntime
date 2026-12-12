@@ -2,7 +2,7 @@
 #define HYPERAPPS_HAIP_UNIX_SERVER_H
 
 #include <stdint.h>
-#include "hyperapps/status.h"
+#include "hyperapps/runtime.h"
 
 #ifdef __cplusplus
 extern "C" {
