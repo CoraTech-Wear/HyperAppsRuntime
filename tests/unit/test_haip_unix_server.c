@@ -30,11 +30,11 @@ int main(void) {
   assert(close(file_fd) == 0);
 
   haip_unix_server_init(&server);
-  assert(haip_unix_server_open(&server, occupied_path, 4, 0600u) == HA_ERR_BUSY);
+  assert(haip_unix_server_open(&server, occupied_path, 4) == HA_ERR_BUSY);
   assert(access(occupied_path, F_OK) == 0);
   assert(unlink(occupied_path) == 0);
 
-  assert(haip_unix_server_open(&server, path, 4, 0600u) == HA_OK);
+  assert(haip_unix_server_open(&server, path, 4) == HA_OK);
   assert(server.fd >= 0);
   assert(access(path, F_OK) == 0);
   assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_BUSY);
