@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "hyperapps/haip_unix.h"
 
@@ -6,6 +7,24 @@
 #include <limits.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+ha_status_t haip_unix_get_peer_credentials(int fd,
+                                                   haip_unix_peer_credentials_t *out) {
+  struct ucred credentials;
+  socklen_t length = (socklen_t)sizeof(credentials);
+  if (fd < 0 || out == NULL) return HA_ERR_INVALID_ARGUMENT;
+  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) < 0) {
+    if (errno == ENOTCONN || errno == EINVAL) return HA_ERR_BAD_STATE;
+    return HA_ERR_IO;
+  }
+  if (length != (socklen_t)sizeof(credentials) || credentials.pid < 0) {
+    return HA_ERR_IO;
+  }
+  out->pid = (int32_t)credentials.pid;
+  out->uid = (uint32_t)credentials.uid;
+  out->gid = (uint32_t)credentials.gid;
+  return HA_OK;
+}
 
 ha_status_t haip_unix_set_nonblocking(int fd) {
   int flags;
