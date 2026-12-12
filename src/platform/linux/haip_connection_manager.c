@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "hyperapps/haip_connection_manager.h"
 
+#include <errno.h>
 #include <poll.h>
 #include <string.h>
 #include <unistd.h>
