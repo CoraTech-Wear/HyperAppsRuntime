@@ -42,10 +42,11 @@ Implemented:
 - Portable HAIP JSON envelope codec with bounded JSON/depth and UTF-8 validation.
 - Host-supplied trusted-peer HAIP session gate and session-ID enforcement.
 - Optional Linux Unix Domain Socket stream I/O primitives with incremental nonblocking send/receive state.
+- Optional Linux Unix Domain Socket listener lifecycle with nonblocking accept and inode-checked cleanup.
 - `socketpair()` transport framing tests and HAIP envelope/session unit tests.
 
 Not implemented yet:
-- Unix socket creation, connect/listen/accept lifecycle, event-loop integration, and reconnect loop.
+- Unix client connect lifecycle, event-loop integration, reconnect loop, and multi-client daemon event loop.
 - OS peer credential retrieval/binding, app identity credential provisioning, and service-level permission enforcement.
 - Event subscriptions, service discovery, streaming/file data channels, and inter-app broker.
 - MiniApp or LVGL adapters.
@@ -64,7 +65,7 @@ The portable `hyperapps/haip_message.h` codec is independent of sockets and fron
 - `haip_unix_rx_init()` + `haip_unix_rx_read()` incrementally collect a four-byte frame header and a bounded payload into caller-provided storage.
 - `HA_ERR_BUSY` means retry after the descriptor becomes writable/readable; `HA_ERR_DISCONNECTED` signals peer closure/reset.
 
-The adapter does not create or own sockets, poll descriptors, spawn threads, allocate buffers, parse JSON, or authenticate peers. The host must integrate it into its event loop, preserve transmit payload lifetime, and marshal decoded messages to the Client SDK owner thread. Production daemon/client connection management and peer authentication remain separate work.
+The stream I/O helpers do not create or own sockets, poll descriptors, spawn threads, allocate buffers, parse JSON, or authenticate peers. The optional listener helper creates a nonblocking listener, accepts one client per call, marks accepted descriptors nonblocking and close-on-exec, and removes its path on close only when the path still refers to the recorded socket inode. It never replaces an existing filesystem entry. The daemon must set a restrictive process umask before opening the listener and place the socket under a private runtime directory; the API deliberately avoids changing process-global umask or chmodding a path after bind. The host still owns accepted descriptors and must integrate them into its event loop, preserve transmit payload lifetime, and marshal decoded messages to the Client SDK owner thread. Multi-client event-loop management and peer authentication remain separate work.
 
 Build and run the Linux transport and portable envelope tests with:
 
