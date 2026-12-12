@@ -7,16 +7,16 @@ Status: source inventory and migration boundaries. No HyperFile source has been 
 
 ## Objective
 
-Move reusable native capabilities into HyperAppsRuntime while keeping HyperFile-specific behavior in HyperFile. HyperFile remains a MiniApp UI host; Runtime owns reusable native services and independently managed business services. On X5, MiniApp communicates with the Runtime Daemon through HAIP and does not load each business service's native libraries.
+Move reusable native capabilities into HyperAppsRuntime while keeping HyperFile-specific behavior in HyperFile. HyperFile currently uses MiniApp as its frontend, but HyperAppsRuntime is frontend-independent: MiniApp is the first X5 client adapter, while a future LVGL frontend must be able to reuse the same Daemon, HAIP protocol, service APIs, business packages, and data without Runtime changes. Runtime owns reusable native services and independently managed business services. On X5, the current MiniApp adapter communicates with the Runtime Daemon through HAIP and does not load each business service's native libraries.
 
 No user data migration is part of this work.
 
 ## Target deployment model
 
 - One HyperAppsRuntime Daemon manages installed apps, service discovery, permissions, IPC, process supervision, and idle reclamation.
-- MiniApp contains a thin native IPC bridge and continues to own UI, Vue/page lifecycle, navigation, and JS context.
-- Shared capabilities are exposed as Runtime services. Multiple apps call one service instance rather than each loading its own implementation.
-- Application-specific native business binaries are installed under Runtime-managed package locations and launched on demand.
+- Frontends are replaceable clients. The current MiniApp adapter is thin and owns only MiniApp/Vue/JS integration; a future LVGL adapter owns LVGL rendering/input integration. Neither frontend framework is a Runtime dependency.
+- Shared capabilities are exposed as Runtime services. Multiple apps/frontends call one service instance rather than each loading its own implementation.
+- Application-specific native business binaries are installed under Runtime-managed package locations and launched on demand, independent of the frontend package.
 - Hybrid isolation applies: trusted small system modules may be Daemon-resident; business services default to separate processes.
 - Service lifecycle is on-demand with idle reclamation. Active requests, background work, dependent services, and pinned handles prevent premature stop.
 - JSON IPC carries control and metadata only. File handles and bounded chunked data channels carry bulk content; shared memory is a later optimization.
@@ -73,13 +73,14 @@ No user data migration is part of this work.
 - Keep file copy/move inside Runtime services when possible.
 - Enforce traversal and symlink protections using descriptor-relative Linux operations where available.
 
-### Stage 4 — MiniApp IPC Bridge
+### Stage 4 — Frontend Client Adapter
 
-- Keep MiniApp as UI and JS host.
-- Add a thin native bridge to the Daemon.
+- Define a host-neutral Runtime Client Adapter contract independent of UI frameworks and scripting engines.
+- Implement the first X5 adapter for MiniApp, including its native bridge and JS owner-thread completion dispatch.
+- Keep MiniApp/Vue/Falcon/QuickJS types out of Core, HAIP, and service APIs.
+- A future LVGL adapter must implement the same client contract and dispatch completions/events on the LVGL owner event loop.
 - Register the installed app identity through a trusted host/installer mechanism; do not accept arbitrary client-supplied app IDs as authentication.
-- Deliver asynchronous completions on the MiniApp JS owner thread.
-- Keep existing JS-facing method names until each caller is migrated and tested.
+- Keep existing HyperFile JS-facing method names only in the MiniApp compatibility adapter until each caller is migrated and tested.
 
 ### Stage 5 — HyperFile service migration
 
@@ -91,7 +92,7 @@ No user data migration is part of this work.
 
 ### Stage 6 — Inter-app services and module reuse
 
-- Expose stable service IDs and versioned RPC contracts.
+- Expose stable service IDs and versioned RPC contracts independent of frontend technology.
 - Add permission-checked events and service discovery.
 - Allow multiple MiniApps to reuse shared HTTP/TLS, filesystem, and other services.
 - Keep app-to-app calls brokered by Runtime initially; direct channels are a later optimization.
@@ -107,6 +108,8 @@ Only after target-side parity tests:
 
 ## Compatibility and safety constraints
 
+- Runtime Core, Daemon, HAIP, service APIs, and business packages must not depend on MiniApp, Falcon, QuickJS, Vue, or LVGL.
+- Frontend-specific code is isolated in replaceable client adapters. MiniApp is the first X5 adapter; LVGL is a future adapter, not a Runtime dependency.
 - No data-directory migration is part of this work.
 - Existing HyperFile JS-facing APIs remain compatible during each migration stage.
 - No arbitrary shell execution API is added to Runtime.
@@ -127,6 +130,6 @@ Only after target-side parity tests:
 4. A service is started on demand, receives an RPC request, and returns a bounded response.
 5. A second authorized MiniApp can call the same service instance.
 6. The service is reclaimed after its idle timeout only when no active work or references remain.
-7. MiniApp UI and JS/page lifecycle remain unchanged.
+7. The current MiniApp UI and JS/page lifecycle remain unchanged; no MiniApp-specific assumptions leak into Runtime. A future LVGL frontend can use the same HAIP services.
 8. No large file content is transported as JSON/Base64.
 9. Host tests pass; ARMv7 device behavior is reported separately and is not claimed until tested.
