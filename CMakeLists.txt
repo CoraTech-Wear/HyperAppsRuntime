@@ -27,7 +27,10 @@ if(HA_ENABLE_UNIX_SOCKET)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "HA_ENABLE_UNIX_SOCKET is currently supported only on Linux")
   endif()
-  list(APPEND HA_CORE_SOURCES src/platform/linux/haip_unix.c)
+  list(APPEND HA_CORE_SOURCES
+    src/platform/linux/haip_unix.c
+    src/platform/linux/haip_unix_server.c
+  )
 endif()
 
 if(HA_BUILD_SHARED)
@@ -69,6 +72,9 @@ if(HA_BUILD_TESTS)
     add_executable(ha_haip_unix_tests tests/unit/test_haip_unix.c)
     target_link_libraries(ha_haip_unix_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-unix COMMAND ha_haip_unix_tests)
+    add_executable(ha_haip_unix_server_tests tests/unit/test_haip_unix_server.c)
+    target_link_libraries(ha_haip_unix_server_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-haip-unix-server COMMAND ha_haip_unix_server_tests)
   endif()
 endif()
 include(GNUInstallDirs)
