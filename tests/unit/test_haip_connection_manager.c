@@ -2,6 +2,7 @@
 #include "hyperapps/haip_connection_manager.h"
 
 #include <assert.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
