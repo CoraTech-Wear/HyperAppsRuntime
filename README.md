@@ -21,11 +21,13 @@ Embedded mode remains available for tests, development, and constrained targets;
 - C11 static Core library.
 - Versioned status and lifecycle API.
 - Pluggable allocator interface.
-- Minimal lifecycle unit test.
-- GCC/Clang CI build and test workflow.
-- Architecture Specification updated for Daemon-first service management and migration plan.
+- Bounded host-neutral C Client SDK with request correlation, cancellation, disconnect completion, and owner-thread callback contract.
+- HAIP v0.1 four-byte big-endian length-prefix framing helpers (JSON envelope parsing and socket transport remain pending).
+- Fake-transport Client SDK unit tests plus Core lifecycle tests.
+- GCC/Clang CI build and test workflow, including the minimal-feature configuration.
+- Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The Daemon, HAIP transport, app/package manager, service manager, process supervisor, task service, filesystem/network services, frontend client adapters (MiniApp first; LVGL future), and module loading are **planned and not yet implemented**. See the GitHub issues for executable milestones.
+The Daemon, Unix Domain Socket transport, HAIP JSON envelope/authentication, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The current Client SDK is transport-injected and does not yet open sockets itself. See the GitHub issues for executable milestones.
 
 ## Build
 
