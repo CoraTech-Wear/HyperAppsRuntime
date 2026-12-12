@@ -13,10 +13,13 @@ int main(void) {
   haip_unix_rx_t rx;
   size_t received_size = 0u;
   ha_status_t status;
+  haip_unix_peer_credentials_t peer;
 
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
   assert(haip_unix_set_nonblocking(sockets[0]) == HA_OK);
   assert(haip_unix_set_nonblocking(sockets[1]) == HA_OK);
+  assert(haip_unix_get_peer_credentials(sockets[0], &peer) == HA_OK);
+  assert(peer.pid > 0);
   assert(haip_unix_tx_init(&tx, message, sizeof(message) - 1u, 1024u) == HA_OK);
   assert(haip_unix_rx_init(&rx, received, sizeof(received), 1024u) == HA_OK);
 
