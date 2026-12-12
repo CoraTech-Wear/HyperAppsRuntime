@@ -75,8 +75,8 @@ int main(void) {
   assert(state.calls == 1u);
   assert(ha_service_release(&manager, first, 1100u) == HA_OK);
   assert(ha_service_collect_idle(&manager, 1199u, &stopped) == HA_OK && stopped == 0u);
-  assert(ha_service_release(&manager, second, 1200u) == HA_OK);
   assert(ha_service_unregister(&manager, "filesystem") == HA_ERR_BUSY);
+  assert(ha_service_release(&manager, second, 1200u) == HA_OK);
   assert(ha_service_collect_idle(&manager, 1299u, &stopped) == HA_OK && stopped == 0u);
   assert(ha_service_collect_idle(&manager, 1300u, &stopped) == HA_OK && stopped == 1u);
   assert(state.stops == 1u);
