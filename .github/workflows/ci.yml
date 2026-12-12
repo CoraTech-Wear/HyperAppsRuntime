@@ -1,0 +1,31 @@
+name: HyperAppsRuntime CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    name: Core / ${{ matrix.compiler }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DHA_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Verify minimal configuration
+        if: matrix.compiler == 'gcc'
+        run: |
+          cmake -S . -B build-minimal -DHA_ENABLE_JS_ENGINE=OFF -DHA_ENABLE_IPC=OFF -DHA_ENABLE_NETWORK=OFF -DHA_ENABLE_FILESYSTEM=OFF -DHA_ENABLE_WORKER_POOL=OFF -DHA_ENABLE_PROCESS_MANAGER=OFF -DHA_ENABLE_DYNAMIC_MODULES=OFF
+          cmake --build build-minimal --parallel 2
+          ctest --test-dir build-minimal --output-on-failure
