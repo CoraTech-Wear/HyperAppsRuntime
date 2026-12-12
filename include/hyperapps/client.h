@@ -42,6 +42,8 @@ typedef struct ha_client_config {
   ha_client_cancel_fn cancel_request;
 } ha_client_config_t;
 
+#define HA_CLIENT_MAX_PENDING_REQUESTS 1024u
+
 #define HA_CLIENT_CONFIG_INIT { (uint32_t)sizeof(ha_client_config_t), HA_ABI_VERSION, NULL, 32u, 0u, NULL, NULL, NULL }
 
 HA_API ha_status_t ha_client_create(const ha_client_config_t *config,
