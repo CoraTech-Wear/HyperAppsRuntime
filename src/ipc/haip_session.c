@@ -2,6 +2,18 @@
 
 #include <string.h>
 
+static int valid_app_id(const char *s) {
+  size_t i=0u;
+  if(s==NULL||s[0]=='\\0')return 0;
+  while(s[i]!='\\0') {
+    unsigned char ch=(unsigned char)s[i];
+    if(i>=HAIP_APP_ID_MAX||!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||
+       (ch>='0'&&ch<='9')||ch=='_'||ch=='-'||ch=='.'))return 0;
+    i++;
+  }
+  return 1;
+}
+
 static int same_app_id(const char *a, const char *b) {
   size_t i=0u;
   if(a==NULL||b==NULL)return 0;
