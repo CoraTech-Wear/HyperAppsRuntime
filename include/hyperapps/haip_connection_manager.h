@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "hyperapps/haip_session.h"
+#include "hyperapps/haip_unix.h"
 #include "hyperapps/haip_unix_server.h"
 
 #ifdef __cplusplus
