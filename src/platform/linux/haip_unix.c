@@ -76,7 +76,6 @@ ha_status_t haip_unix_rx_init(haip_unix_rx_t *rx,
       max_frame_size == 0u || payload_capacity > (size_t)UINT32_MAX) {
     return HA_ERR_INVALID_ARGUMENT;
   }
-  if (payload_capacity < (size_t)max_frame_size) return HA_ERR_LIMIT;
   rx->header_used = 0u;
   rx->payload_size = 0u;
   rx->payload_used = 0u;
