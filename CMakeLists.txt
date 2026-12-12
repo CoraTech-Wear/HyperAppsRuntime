@@ -20,6 +20,7 @@ set(HA_CORE_SOURCES
   src/client/client.c
   src/ipc/haip.c
   src/ipc/haip_message.c
+  src/ipc/haip_session.c
 )
 
 if(HA_ENABLE_UNIX_SOCKET)
@@ -61,6 +62,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_haip_message_tests tests/unit/test_haip_message.c)
   target_link_libraries(ha_haip_message_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-haip-message COMMAND ha_haip_message_tests)
+  add_executable(ha_haip_session_tests tests/unit/test_haip_session.c)
+  target_link_libraries(ha_haip_session_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-haip-session COMMAND ha_haip_session_tests)
   if(HA_ENABLE_UNIX_SOCKET)
     add_executable(ha_haip_unix_tests tests/unit/test_haip_unix.c)
     target_link_libraries(ha_haip_unix_tests PRIVATE HyperAppsRuntime::Core)
