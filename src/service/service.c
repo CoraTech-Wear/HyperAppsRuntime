@@ -182,6 +182,7 @@ ha_status_t ha_service_collect_idle(ha_service_manager_t *manager,
                                     size_t *out_stopped_count) {
   size_t i;
   size_t stopped = 0u;
+  ha_status_t first_error = HA_OK;
   if (manager == NULL || out_stopped_count == NULL || manager->initialized == 0u)
     return HA_ERR_INVALID_ARGUMENT;
   *out_stopped_count = 0u;
@@ -196,6 +197,7 @@ ha_status_t ha_service_collect_idle(ha_service_manager_t *manager,
     status = entry->descriptor.stop(entry->descriptor.context, entry->instance);
     if (status != HA_OK) {
       entry->idle_since_ms = now_ms;
+      if (first_error == HA_OK) first_error = status;
       continue;
     }
     entry->instance = NULL;
@@ -204,5 +206,5 @@ ha_status_t ha_service_collect_idle(ha_service_manager_t *manager,
     stopped++;
   }
   *out_stopped_count = stopped;
-  return HA_OK;
+  return first_error;
 }
