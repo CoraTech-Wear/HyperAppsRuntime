@@ -1,0 +1,777 @@
+# HyperAppsRuntime Architecture Specification
+
+**Version:** 0.1  
+**Status:** Initial architecture baseline  
+**Core language:** C11  
+**Primary targets:** Linux / Buildroot (ARMv7), Vela-class RTOS  
+**Repository:** CoraTech-Wear/HyperAppsRuntime
+
+---
+
+## 1. Purpose and scope
+
+HyperAppsRuntime is a lightweight, cross-platform application runtime and native service layer. It is an independent project and must not depend on HyperFile or any single application.
+
+The runtime provides a stable C ABI for lifecycle management, task scheduling, resource management, native services, optional scripting backends, and communication between hosts and services.
+
+### 1.1 Primary integration model
+
+On the current Youdao Dictionary Pen, the existing MiniApp runtime remains the UI host:
+
+- MiniApp continues to render the UI and own Vue/page lifecycle, navigation, and its JavaScript context.
+- HyperAppsRuntime supplies native capabilities such as filesystem operations, network operations, background tasks, and future native extensions.
+- MiniApp calls the runtime through a small Native Bridge / Runtime Bridge.
+- The first integration target is Embedded mode: Runtime Core is linked into or loaded by the host process. It does not require a separate daemon.
+- Services may move into a manager daemon in a later deployment without requiring the UI layer to be rewritten.
+
+The runtime does not replace MiniApp's UI framework and does not attempt to render MiniApp pages.
+
+### 1.2 Application classes
+
+1. **Native Application** — a native C/C++ program using the Runtime C ABI.
+2. **Script Application** — an application using an optional scripting backend supplied by the runtime.
+3. **Host Application** — an external host, such as Youdao MiniApp, that owns its own UI and script engine and calls Runtime services through a bridge.
+
+A Host Application does not need to load a second JavaScript engine.
+
+### 1.3 Goals
+
+- Small resident footprint and predictable resource use.
+- Portable C11 Core with OS-specific behavior isolated behind Platform Adapters.
+- Embedded and daemon deployments from a shared architecture.
+- Process isolation where the operating system supports it.
+- Hybrid event-loop and worker scheduling.
+- Optional JavaScript engine integration.
+- Static and dynamic native modules.
+- Versioned, documented C ABI.
+- Small, bounded IPC messages using JSON in v0.1.
+- Build-time feature selection.
+
+### 1.4 Non-goals for v0.1
+
+- Replacing MiniApp, Vue, or its UI lifecycle.
+- Requiring a JavaScript engine to build or run the Core.
+- Providing a browser or DOM implementation.
+- Requiring a daemon on embedded deployments.
+- Claiming process-level security isolation on systems without an MMU.
+- Supporting large binary payloads inside JSON IPC messages.
+- Maintaining a permanent Falcon API compatibility layer.
+- Defining a complete application store, package marketplace, or GUI manager.
+- Requiring Bremm or HyperFile as a dependency.
+
+---
+
+## 2. Architecture overview
+
+The architecture is divided into five layers:
+
+1. **Host Layer** — MiniApp, native executable, or daemon host.
+2. **Runtime Core** — lifecycle, capability registry, scheduler interfaces, memory accounting, application state, and service dispatch.
+3. **Service Modules** — filesystem, network, logging, timers, storage, and other optional capabilities.
+4. **Execution Backends** — optional JavaScript engine adapters and native application adapters.
+5. **Platform Adapter** — Linux/Buildroot, Vela, or another OS/RTOS implementation.
+
+The Core must not include POSIX headers or call OS-specific APIs directly. OS operations must pass through Platform Adapter interfaces.
+
+### 2.1 Runtime modes
+
+**Embedded mode**
+- Runtime Core executes in the host process.
+- No IPC transport or daemon is started.
+- Calls use in-process interfaces and bounded queues where asynchronous dispatch is needed.
+- This is the default mode for the first MiniApp integration.
+- Multiple embedded application contexts are logically isolated only; they are not security boundaries.
+
+**Daemon mode**
+- A manager daemon owns system-wide application/service management.
+- External applications connect through the Runtime IPC protocol (HAIP).
+- The daemon may supervise managed child processes on platforms that support process creation.
+- The daemon is optional and is not required for Embedded mode.
+
+**Hybrid deployment**
+
+A system may run the manager daemon for system services while selected hosts embed a local Runtime Core. The deployment must avoid duplicating heavyweight services unnecessarily. A service registry/capability negotiation step determines whether a capability is local or provided by the daemon.
+
+### 2.2 Process management model
+
+The process model is hybrid:
+
+- **Managed Process:** created and supervised by the daemon host using platform process facilities.
+- **External Process:** an already-running process that connects to the runtime.
+- **Embedded Application:** an application context hosted inside an existing process.
+
+The Runtime Core may track application states and identities, but OS process creation, termination, and supervision belong to the Host/Platform layer.
+
+On systems without process isolation or an MMU, the runtime must report the actual capability profile and must not describe logical contexts as secure process isolation.
+
+---
+
+## 3. Runtime Core
+
+The Core is a small C11 library and must be usable without JavaScript, filesystem, network, dynamic loading, or daemon support.
+
+### 3.1 Core responsibilities
+
+- Runtime initialization and shutdown.
+- ABI/version negotiation.
+- Capability discovery.
+- Application/context state tracking.
+- Task submission and completion dispatch.
+- Resource accounting and allocation interfaces.
+- Service registration and lookup.
+- Platform-independent error reporting.
+- Optional module lifecycle coordination.
+
+### 3.2 Core exclusions
+
+The Core must not:
+- Depend on a particular JS engine.
+- Own UI rendering or page navigation.
+- Call shell commands as a substitute for native services.
+- Assume Linux, pthreads, fork, dlopen, or Unix sockets exist.
+- Start worker threads or background services implicitly from a simple API call.
+- Perform unbounded allocations or accept unbounded queues by default.
+
+### 3.3 Public API design principles
+
+- C ABI with extern "C" guards for C++ consumers.
+- Opaque handles for runtime, application, task, and module objects.
+- Explicit ownership and lifetime rules.
+- Versioned structures with struct_size and ABI version fields.
+- Fixed-width integer types for protocol and persistent formats.
+- size_t and pointers are allowed in local in-process ABI structures only; they are not wire-format fields.
+- All public functions return a common status code unless a function explicitly documents another return convention.
+- No exceptions, RTTI, or C++ standard library dependency in the Core.
+
+Illustrative API shape (names are provisional and do not imply implementation exists):
+
+    typedef struct ha_runtime ha_runtime_t;
+    typedef struct ha_app ha_app_t;
+    typedef struct ha_task ha_task_t;
+
+    typedef enum {
+        HA_OK = 0,
+        HA_ERR_INVALID_ARGUMENT = -1,
+        HA_ERR_NOT_SUPPORTED = -2,
+        HA_ERR_NO_MEMORY = -3,
+        HA_ERR_BUSY = -4,
+        HA_ERR_TIMEOUT = -5,
+        HA_ERR_PERMISSION = -6,
+        HA_ERR_IO = -7,
+        HA_ERR_INTERNAL = -8
+    } ha_status_t;
+
+    typedef struct {
+        uint32_t struct_size;
+        uint32_t abi_version;
+        uint32_t flags;
+        void *user_data;
+    } ha_runtime_config_t;
+
+    ha_status_t ha_runtime_create(
+        const ha_runtime_config_t *config,
+        ha_runtime_t **out_runtime);
+
+    ha_status_t ha_runtime_start(ha_runtime_t *runtime);
+    ha_status_t ha_runtime_stop(ha_runtime_t *runtime);
+    void ha_runtime_destroy(ha_runtime_t *runtime);
+
+The exact public API and symbol export policy will be finalized in the ABI header milestone.
+
+---
+
+## 4. ABI and compatibility
+
+### 4.1 ABI versioning
+
+- Major changes may break binary compatibility.
+- Minor changes may add optional fields, functions, or capabilities without changing existing field meanings.
+- Consumers must check the runtime ABI version before using optional functions.
+- Public structures begin with struct_size and abi_version where forward/backward extension is needed.
+- The runtime must read only fields covered by the caller-provided struct_size.
+
+### 4.2 Structure layout
+
+C structure layout is a local ABI concern. It must not be serialized by copying raw structure bytes into IPC.
+
+For local ABI structures:
+- Use fixed-width types for values whose width is part of the ABI.
+- Use size_t only for local buffer lengths and platform-sized values.
+- Document pointer ownership, nullability, alignment, and lifetime.
+- Do not reorder or repurpose released fields.
+
+For IPC and persistent formats:
+- Define each field's width and byte order explicitly.
+- Encode/decode fields individually.
+- Never send raw C structure memory as a protocol frame.
+
+### 4.3 Error model
+
+Errors use stable numeric codes. Platform-specific errors may be exposed as an optional diagnostic detail, but callers must not depend on raw errno values for portable control flow.
+
+---
+
+## 5. JavaScript engine abstraction (optional)
+
+JavaScript is an optional execution capability, not a Runtime Core dependency.
+
+### 5.1 Design
+
+- The Core builds and runs with all JS support disabled.
+- A JS Engine Adapter is an optional backend module.
+- QuickJS is the first candidate/reference backend, not a mandatory dependency.
+- Additional engines may be integrated later through the same adapter contract.
+- The JS backend is not loaded unless explicitly enabled and requested.
+- Build configurations targeting constrained RTOS devices may omit JS support entirely.
+
+### 5.2 MiniApp relationship
+
+The MiniApp UI JavaScript engine remains owned by MiniApp. Runtime must not create a second engine merely to serve MiniApp requests.
+
+MiniApp calls native Runtime APIs through a bridge. The bridge converts arguments and results at the native boundary and dispatches work to the appropriate Runtime service.
+
+The MiniApp JS context and an optional Runtime JS context are independent:
+- Never access one engine's context from another engine's thread.
+- Never pass engine-owned object pointers across the bridge.
+- Use copied/owned native data or explicitly managed opaque handles.
+- Async completion must be marshalled back to the originating host's permitted callback/context thread.
+
+### 5.3 Engine thread ownership
+
+Each engine context has exactly one owner thread unless the engine explicitly documents a different safe model. Calls that touch engine values or context state must execute on that owner thread.
+
+Worker threads may perform native work, but must post completion records back to the engine owner thread before resolving promises or invoking script callbacks.
+
+### 5.4 Adapter responsibilities
+
+A JS adapter may provide:
+- Engine initialization and shutdown.
+- Context creation/destruction.
+- Script loading/evaluation.
+- Native binding registration.
+- Promise/task completion dispatch.
+- Engine memory accounting hooks where supported.
+
+The adapter must not leak engine-specific types into the public Runtime Core ABI.
+
+---
+
+## 6. Scheduler and threading
+
+The scheduling model is hybrid: a lightweight event loop plus an optional worker pool.
+
+### 6.1 Event loop
+
+The event loop handles Runtime control events, service completion dispatch, timers, IPC readiness in daemon mode, and host callback dispatch.
+
+The event loop must remain responsive. Blocking filesystem, network, or long-running native work must not run on the UI thread or the Core event-loop thread unless the operation is explicitly documented as bounded and non-blocking.
+
+### 6.2 Worker pool
+
+- Worker Pool is disabled by default.
+- It is initialized only when a configured workload requires it.
+- Worker count is configurable and bounded.
+- Work queues are bounded.
+- Queue-full behavior is explicit (HA_ERR_BUSY or documented backpressure).
+- Worker threads are created on demand and can be shut down when idle if the platform supports it.
+- Native modules must not create arbitrary private worker threads; they use Runtime Thread Service or declare a platform-specific requirement.
+
+### 6.3 Thread services
+
+Platform Adapter exposes thread, mutex, condition/event, queue, and timer primitives. Runtime services use those abstractions rather than directly depending on pthreads or RTOS-specific APIs.
+
+### 6.4 Async operation contract
+
+An async operation:
+1. Validates arguments and permissions.
+2. Acquires a bounded task slot and required memory budget.
+3. Enqueues work or returns a documented immediate error.
+4. Executes on the appropriate worker/service context.
+5. Stores the result in Runtime-owned memory or a caller-provided buffer with a documented lifetime.
+6. Posts completion to the originating event loop/host callback context.
+7. Releases temporary resources.
+
+Cancellation must be cooperative and documented per service. The runtime must not claim an operation was cancelled if the underlying platform call cannot be interrupted.
+
+---
+
+## 7. Memory and resource model
+
+Low resource consumption is a core architectural constraint.
+
+### 7.1 Memory domains
+
+- **Core Memory:** runtime-wide structures.
+- **Application Memory:** per-application accounting domain.
+- **Engine Memory:** owned by an optional execution backend.
+- **Temporary Memory:** short-lived request/response buffers.
+- **Module Memory:** allocations attributed to a native module where tracking is available.
+
+### 7.2 Allocator interface
+
+All Core allocations pass through a Runtime allocator interface. Initial implementations may wrap the system allocator. Optional implementations may provide fixed pools, arenas, or bounded allocators.
+
+The allocator interface must support allocate/free, optional resize, alignment where required, allocation failure reporting, optional per-domain accounting, and optional high-water statistics.
+
+Memory pools are optional; they are not mandatory for every target.
+
+### 7.3 Resource budgets
+
+Applications and services may declare memory and task budgets. The runtime should reject or defer work when a budget or queue limit is exceeded rather than growing without bound.
+
+### 7.4 Default low-footprint policy
+
+The following are default policy choices, not measured guarantees:
+
+| Feature | Default |
+|---|---|
+| JS Engine | Disabled / not loaded |
+| Worker Pool | Disabled; initialize on demand |
+| Embedded IPC | Disabled; direct in-process dispatch |
+| Native Modules | Static preferred |
+| Allocator | Platform system allocator |
+| Memory Pool | Optional |
+| Log level | Warning |
+| Task queues | Bounded |
+| Network concurrency | Configurable and bounded |
+| Daemon / Process Manager | Disabled in minimal Embedded build |
+
+A preliminary planning target of **256 KiB resident memory for the minimal Embedded Core** may be used for early measurement. This is not a verified result or hard ABI limit. It excludes the host process, JS engine, optional modules, application data, and platform libraries. It must be validated on the ARMv7 target before being treated as an engineering target.
+
+### 7.5 No hidden runtime
+
+A simple API call must not silently start a daemon, create a large worker pool, load a scripting engine, or initialize unrelated services. Initialization is explicit and observable.
+
+---
+
+## 8. Native module system
+
+The runtime supports static and dynamic native modules.
+
+### 8.1 Module classes
+
+- **System Module:** provides a Runtime service such as filesystem, network, or logging.
+- **Application Extension:** provides application-specific native functions or capabilities.
+
+### 8.2 Loading policy
+
+- Static registration is preferred for constrained systems and Vela targets.
+- Dynamic loading is optional and depends on Platform Adapter capabilities.
+- Modules load on demand.
+- A module declares its ABI version, dependencies, capabilities, memory requirements, and lifecycle callbacks.
+- The runtime validates compatibility before activation.
+
+### 8.3 Descriptor requirements
+
+The module descriptor must include:
+- Descriptor structure size.
+- Module ABI major/minor.
+- Module name and version.
+- Entry point/export contract.
+- Dependency list.
+- Required and provided capabilities.
+- Initialization and shutdown callbacks.
+- Optional memory/resource requirements.
+- Unload policy.
+
+Module unload must account for active calls and references. A module must not be unloaded while code or data owned by it is still in use. The implementation should use reference counting or an equivalent quiescence mechanism.
+
+---
+
+## 9. Platform Adapter
+
+The Platform Adapter isolates OS and RTOS facilities from the Core.
+
+### 9.1 Adapter capability groups
+
+Memory allocation; thread creation/join; mutex and event primitives; bounded message queues; monotonic clock and timers; filesystem; network; process management; dynamic library loading; IPC transport; logging.
+
+Each group is independently optional where feasible.
+
+### 9.2 Capability profile
+
+At startup, the platform reports a capability profile. Example local ABI structure:
+
+    typedef struct {
+        uint32_t struct_size;
+        uint32_t abi_version;
+        uint8_t has_process;
+        uint8_t has_dynamic_loading;
+        uint8_t has_filesystem;
+        uint8_t has_network;
+        uint8_t has_threads;
+        uint8_t has_mmu;
+        uint16_t reserved;
+        uint32_t max_applications;
+        uint32_t memory_budget_bytes;
+    } ha_platform_capabilities_t;
+
+This is a local ABI structure, not a wire-format structure. Real platform limits may be unknown; unknown values must be represented explicitly rather than fabricated.
+
+### 9.3 Linux / Buildroot
+
+Linux implementation may use pthreads for thread primitives, Unix Domain Sockets for local IPC, fork/exec or an equivalent process API in the daemon host, dlopen only when dynamic module loading is enabled, and native filesystem/socket APIs behind service interfaces.
+
+The Core itself remains independent of these APIs.
+
+### 9.4 Vela / RTOS
+
+- RTOS task primitives map to Runtime thread services.
+- RTOS queues map to bounded Runtime queues.
+- Static module registration is preferred.
+- Process management and MMU capabilities must reflect the actual target.
+- If the platform has no MMU/process isolation, applications share a protection domain unless the OS provides another documented mechanism.
+- QuickJS or another engine must be validated on the actual toolchain and memory budget before being advertised as supported.
+
+---
+
+## 10. HyperApps IPC Protocol (HAIP)
+
+HAIP is used only when components communicate across a process or transport boundary. Embedded calls do not serialize through IPC.
+
+### 10.1 v0.1 encoding
+
+- JSON payloads for small control and metadata messages.
+- A fixed, versioned binary frame header.
+- Explicit field encoding and byte order.
+- request_id for request/response correlation.
+- session_id for connection/session tracking.
+- Message type and flags.
+- Payload length.
+- Optional status/error field.
+
+The header is a logical protocol definition. Implementations must encode fields individually; they must not transmit the in-memory bytes of a C struct.
+
+### 10.2 Framing
+
+A frame consists of:
+
+    [Fixed Header][UTF-8 JSON Payload]
+
+The header defines the protocol version, message type, flags, request/session identifiers, and payload length. Exact offsets, widths, and byte order must be specified in the protocol header/document before interoperability testing.
+
+### 10.3 Limits
+
+Initial configurable defensive defaults:
+
+| Limit | Initial default |
+|---|---:|
+| Maximum frame | 1 MiB |
+| Maximum JSON nesting depth | 32 |
+| Maximum concurrent requests | 64 |
+| Request timeout | 30 seconds |
+| Heartbeat interval | 30 seconds |
+
+These are starting defaults, not universal platform requirements. Constrained targets should use lower limits. The parser must reject oversized, malformed, deeply nested, or unsupported messages before unbounded allocation.
+
+### 10.4 Transports
+
+- Linux daemon: Unix Domain Socket.
+- RTOS: platform queue or another native transport.
+- Embedded: direct in-process dispatch; no IPC framing.
+
+### 10.5 Binary data
+
+Large file, image, audio, or video payloads must not be embedded in JSON. Future versions may add chunked transfer, shared memory, file descriptors, or a dedicated data channel. v0.1 uses JSON only for small control/metadata messages.
+
+### 10.6 Security
+
+- Authenticate the peer using transport/OS identity where available.
+- Bind sessions to validated peer identity.
+- Do not trust a client-supplied app_id as authentication.
+- Check capability permissions for every privileged operation.
+- Validate paths and enforce configured storage roots.
+- Apply message size, request rate, and concurrency limits.
+- Reject unknown mandatory fields/message types and malformed frames.
+- Close or quarantine peers that repeatedly violate protocol rules.
+- Never expose unrestricted shell execution as a Runtime service.
+
+---
+
+## 11. Service APIs
+
+Filesystem, network, storage, logging, and other native operations are optional service modules, not mandatory dependencies of the Core.
+
+### 11.1 Filesystem service
+
+The filesystem service should provide asynchronous operations where blocking I/O is possible. It must enforce configured root directories, path normalization and traversal protection, explicit file-handle ownership, bounded read/write buffers, clear partial-read and partial-write semantics, and cancellation semantics where supported.
+
+### 11.2 Network service
+
+The network service should provide bounded request concurrency, connection reuse where supported, explicit timeout and cancellation behavior, TLS verification through configured trust material, response size limits and streaming/chunked access for large bodies, and no blocking network work on the UI thread.
+
+The Core must not require a particular HTTP library. A platform or service module may select an implementation.
+
+### 11.3 Logging service
+
+- Default level: Warning.
+- Debug/trace logs are opt-in.
+- Messages are length-bounded.
+- Modules use the shared logging interface.
+- Logging must not block latency-sensitive threads indefinitely.
+- Sensitive credentials, cookies, tokens, and private message content must not be logged.
+
+---
+
+## 12. Application package and manifest direction
+
+A future application package may use the .har extension. The package format is not fully frozen in v0.1.
+
+A manifest should describe application ID and version, entry type (native, script, or host), required runtime ABI, required/provided capabilities, memory/task budgets, module dependencies, storage permissions, and optional engine backend requirement.
+
+The manifest is declarative metadata, not a substitute for runtime permission checks. Installation, signature verification, and update policy require a separate specification.
+
+---
+
+## 13. Build system and feature selection
+
+CMake is the initial build system. The build must allow a minimal Core without optional services.
+
+Initial option names (subject to refinement during M0):
+
+    option(HA_ENABLE_JS_ENGINE "Enable optional JS engine backend" OFF)
+    option(HA_ENABLE_IPC "Enable IPC protocol and transport" ON)
+    option(HA_ENABLE_NETWORK "Enable network service" ON)
+    option(HA_ENABLE_FILESYSTEM "Enable filesystem service" ON)
+    option(HA_ENABLE_WORKER_POOL "Enable worker pool" OFF)
+    option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
+    option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
+
+Configuration rules:
+- Disabling JS must not break Core compilation.
+- Disabling IPC must not break Embedded mode.
+- Disabling process management must not break native or embedded applications.
+- Enabling a service must fail clearly if its required platform capability is unavailable.
+- Build options must not silently pull in unrelated dependencies.
+- Cross-compilation toolchain files must be supported.
+- The minimal Core build should be a first-class CI target.
+
+---
+
+## 14. Suggested repository layout
+
+    HyperAppsRuntime/
+    ├── CMakeLists.txt
+    ├── README.md
+    ├── LICENSE
+    ├── include/
+    │   └── hyperapps/
+    │       ├── runtime.h
+    │       ├── status.h
+    │       ├── app.h
+    │       ├── task.h
+    │       ├── module.h
+    │       ├── platform.h
+    │       └── services/
+    ├── src/
+    │   ├── core/
+    │   ├── scheduler/
+    │   ├── memory/
+    │   ├── module/
+    │   ├── ipc/
+    │   └── services/
+    ├── platform/
+    │   ├── linux/
+    │   └── vela/
+    ├── backends/
+    │   └── js/
+    │       └── quickjs/
+    ├── hosts/
+    │   ├── daemon/
+    │   └── examples/
+    ├── tests/
+    │   ├── unit/
+    │   ├── integration/
+    │   └── abi/
+    ├── docs/
+    │   ├── architecture/
+    │   ├── abi/
+    │   ├── protocol/
+    │   └── porting/
+    └── .github/
+        └── workflows/
+
+This is a proposed organization. Directories may be introduced incrementally; empty scaffolding is not a deliverable by itself.
+
+---
+
+## 15. Security and isolation model
+
+- Process isolation is preferred on Linux when each application is launched as a managed process.
+- Embedded applications share a process and therefore share its failure and protection domain.
+- RTOS isolation claims must be based on actual MPU/MMU and OS facilities.
+- Permissions are capability-based and checked at service boundaries.
+- Paths, message sizes, allocations, queues, and concurrency are bounded.
+- Dynamic modules are trusted native code in v0.1; dynamic loading is not a sandbox.
+- A future signed package and module trust model requires a separate design.
+- No service may expose arbitrary shell execution to applications.
+
+---
+
+## 16. Testing and validation
+
+### 16.1 Core tests
+
+- Runtime lifecycle and repeated create/start/stop/destroy.
+- ABI size/version compatibility checks.
+- Allocation failure and budget enforcement.
+- Queue capacity and backpressure.
+- Task completion ordering and cancellation behavior.
+- Module dependency and unload/reference safety.
+- Feature-disabled build matrix.
+
+### 16.2 Platform tests
+
+**Linux**
+- Embedded smoke test.
+- Daemon and Unix socket IPC integration.
+- Managed process lifecycle.
+- Dynamic module loading when enabled.
+- Filesystem/network service tests.
+
+**Vela**
+- Cross-compilation.
+- Static module registration.
+- RTOS queue/thread/timer adapter tests.
+- Memory and stack high-water measurement.
+- Explicit capability-profile validation.
+
+### 16.3 Performance measurements
+
+Measure on target hardware rather than assuming desktop results:
+- Minimal Core resident memory.
+- Initialization time.
+- Idle CPU usage.
+- Per-task memory overhead.
+- Queue latency under load.
+- Worker stack and count.
+- IPC frame parsing and dispatch overhead.
+- Network concurrency and buffer high-water marks.
+
+The 256 KiB Embedded Core figure is only a preliminary planning target until these measurements exist.
+
+---
+
+## 17. Migration and integration plan
+
+### Phase 1 — Runtime foundation
+
+Create the independent C11 project, public ABI, build options, status model, allocator abstraction, and minimal tests. No HyperFile business logic is migrated yet.
+
+### Phase 2 — Embedded integration
+
+Build a small native bridge that can be called from MiniApp. Keep MiniApp responsible for UI and JavaScript. Move one bounded native operation at a time behind Runtime APIs.
+
+### Phase 3 — Core services
+
+Introduce filesystem and network service modules with asynchronous APIs, bounded queues, explicit ownership, and target-side tests.
+
+### Phase 4 — Optional execution backend
+
+Add the QuickJS adapter only if a concrete Script Application use case requires it. It remains independently configurable and must not affect the MiniApp-owned JS engine.
+
+### Phase 5 — Daemon and HAIP
+
+Implement the manager daemon and IPC after Embedded Core and service contracts are stable. Add process supervision only on platforms that support it.
+
+### Phase 6 — Additional platform support
+
+Port Platform Adapter interfaces to Vela/RTOS and validate actual capabilities and memory limits. Do not promise unsupported process or dynamic-loading features.
+
+### Migration constraints
+
+- HyperFile remains a consumer, not a Runtime dependency.
+- Do not migrate user data as part of Runtime Core introduction.
+- Do not change the current MiniApp UI/navigation architecture merely to adopt Runtime.
+- Remove legacy shell-based native operations only when the corresponding Runtime service is implemented and verified.
+- Do not maintain a permanent Falcon compatibility layer; implement a focused bridge for the host APIs actually needed.
+
+---
+
+## 18. Development milestones and GitHub issue breakdown
+
+Issues below are an execution plan. They are not created by this document.
+
+### M0 — Project foundation
+
+1. **Repository skeleton and CMake baseline** — create the minimal C11 project and build targets.
+2. **Compiler and platform baseline** — establish Linux host and ARMv7 cross-build configurations.
+3. **Public status and version headers** — define status codes, ABI version, export macros, and include conventions.
+4. **Runtime lifecycle API** — implement create/start/stop/destroy with deterministic ownership.
+5. **Allocator abstraction** — route Core allocations through the allocator interface.
+6. **CI build matrix** — build minimal Core and feature combinations; run basic tests.
+
+### M1 — Runtime Core
+
+7. **Core object model** — define runtime, app, task, and service opaque objects.
+8. **Capability registry** — register and query platform/service capabilities.
+9. **Platform Adapter interfaces** — define OS-neutral memory, thread, queue, timer, and logging contracts.
+10. **Event loop** — implement a minimal bounded event loop.
+11. **Task submission and completion** — implement async task lifecycle and completion dispatch.
+12. **Resource accounting** — add per-domain counters, limits, and high-water statistics.
+
+### M2 — Execution and native modules
+
+13. **Execution backend interface** — define optional engine adapter contract without a mandatory engine dependency.
+14. **QuickJS backend prototype** — optional build target, isolated from Core.
+15. **Engine owner-thread dispatch** — enforce context ownership and completion marshalling.
+16. **Native module descriptor ABI** — define descriptor, entry point, dependencies, and lifecycle.
+17. **Static module registry** — support static registration.
+18. **Dynamic module loader interface** — implement only on platforms that support it.
+19. **Module lifetime safety** — prevent unload while references or calls remain active.
+
+### M3 — Application and services
+
+20. **Application manifest schema** — define initial manifest fields and validation.
+21. **Application state manager** — implement platform-independent app state tracking.
+22. **Permission/capability checks** — enforce capability checks at service boundaries.
+23. **Filesystem service interface** — define bounded, ownership-safe file APIs.
+24. **Linux filesystem service** — implement and test the Linux backend.
+25. **Network service interface** — define bounded async request/response operations.
+26. **Linux network service** — implement a reusable, bounded network backend.
+
+### M4 — IPC and daemon
+
+27. **HAIP frame specification** — freeze header fields, widths, byte order, and message types.
+28. **JSON codec** — implement bounded parsing/serialization and validation.
+29. **Request correlation and timeout** — implement request IDs, sessions, and timeout handling.
+30. **Unix Domain Socket transport** — add Linux daemon transport.
+31. **Runtime manager daemon skeleton** — create the optional manager process.
+32. **Peer identity and authorization** — validate peers and enforce capability permissions.
+33. **Managed process supervisor** — implement process lifecycle in the daemon host.
+34. **IPC integration and fuzz tests** — test malformed frames, limits, disconnects, and concurrency.
+
+### M5 — Embedded and RTOS
+
+35. **MiniApp Native Bridge example** — demonstrate host-owned JS calling Embedded Runtime APIs.
+36. **Embedded mode lifecycle and dispatch** — verify no daemon or IPC is required.
+37. **Vela Platform Adapter baseline** — implement supported RTOS primitives.
+38. **Static services for Vela** — support static module/service registration.
+39. **RTOS resource and stack measurement** — record memory, stack, and scheduling limits.
+40. **Cross-platform conformance tests** — run common Core tests on Linux and Vela.
+41. **Porting and integration guide** — document host integration and capability limitations.
+
+### Suggested issue labels
+
+architecture, core, abi, engine, scheduler, ipc, daemon, embedded, platform-linux, platform-vela, memory, security, testing, documentation, breaking-change.
+
+### Recommended execution order
+
+Start with M0 issues 1–6. Do not begin HyperFile business-service migration before the public ABI, lifecycle, allocator, and minimal CI baseline are stable. After M0, prioritize M1 issues 7–12. The first meaningful demo should prove an async native task and completion dispatch in Embedded mode; a JS backend is not required for that demo.
+
+---
+
+## 19. Open decisions for later revisions
+
+The following are intentionally not frozen by v0.1:
+
+- Exact exported symbol naming and ABI compatibility policy details.
+- Exact HAIP header offsets, message type registry, and JSON schema.
+- Exact filesystem and network service API surface.
+- Application package signature and trust policy.
+- Daemon privilege model and service identity model.
+- Whether the ARMv7 target can meet the preliminary 256 KiB Core memory target.
+- Whether QuickJS is viable on each target and under which configuration.
+- Vela-specific process, memory protection, dynamic loading, and networking capabilities.
+
+These decisions must be resolved through implementation evidence and target measurements, not assumptions.
