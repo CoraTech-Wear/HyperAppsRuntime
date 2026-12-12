@@ -18,6 +18,16 @@ extern "C" {
  * returns HA_OK. An rx buffer is caller-owned and reused for each frame.
  */
 
+typedef struct haip_unix_peer_credentials {
+  int32_t pid;
+  uint32_t uid;
+  uint32_t gid;
+} haip_unix_peer_credentials_t;
+
+/* Retrieve kernel-authenticated credentials for a connected AF_UNIX peer. */
+HA_API ha_status_t haip_unix_get_peer_credentials(int fd,
+                                                   haip_unix_peer_credentials_t *out_credentials);
+
 typedef struct haip_unix_tx {
   uint8_t header[HAIP_HEADER_SIZE];
   const uint8_t *payload;
