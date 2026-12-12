@@ -84,7 +84,7 @@ ha_status_t ha_client_create(const ha_client_config_t *config,
   *out_client = NULL;
   if (config == NULL || config->struct_size < sizeof(ha_client_config_t) ||
       config->abi_version != HA_ABI_VERSION || config->send_request == NULL ||
-      config->max_pending_requests == 0u) {
+      config->max_pending_requests == 0u ||\n      config->max_pending_requests > HA_CLIENT_MAX_PENDING_REQUESTS) {
     return (config != NULL && config->abi_version != HA_ABI_VERSION)
                ? HA_ERR_ABI_MISMATCH : HA_ERR_INVALID_ARGUMENT;
   }
