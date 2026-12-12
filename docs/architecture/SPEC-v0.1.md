@@ -452,20 +452,19 @@ The Core itself remains independent of these APIs.
 
 ## 10. HyperApps IPC Protocol (HAIP)
 
-HAIP is used only when components communicate across a process or transport boundary. Embedded calls do not serialize through IPC.
+HAIP is the default communication mechanism between MiniApps, the Runtime Daemon, and managed services on X5. Embedded mode uses direct in-process calls and does not serialize through IPC.
 
 ### 10.1 v0.1 encoding
 
-- JSON payloads for small control and metadata messages.
-- A fixed, versioned binary frame header.
-- Explicit field encoding and byte order.
-- request_id for request/response correlation.
+- JSON payloads for small control, metadata, RPC, service discovery, lifecycle, and event messages.
+- A fixed, versioned binary frame header with explicit field encoding and byte order.
+- request_id for request/response correlation and cancellation.
 - session_id for connection/session tracking.
-- Message type and flags.
-- Payload length.
-- Optional status/error field.
+- Authenticated peer identity is derived from OS/transport credentials, not from a client-supplied app_id.
+- Message type, flags, payload length, and status/error fields.
+- Protocol version and service API version are negotiated independently.
 
-The header is a logical protocol definition. Implementations must encode fields individually; they must not transmit the in-memory bytes of a C struct.
+The header is a logical protocol definition. Implementations must encode fields individually; they must not transmit in-memory C structure bytes.
 
 ### 10.2 Framing
 
@@ -473,40 +472,59 @@ A frame consists of:
 
     [Fixed Header][UTF-8 JSON Payload]
 
-The header defines the protocol version, message type, flags, request/session identifiers, and payload length. Exact offsets, widths, and byte order must be specified in the protocol header/document before interoperability testing.
+The header defines protocol version, message type, flags, request/session identifiers, and payload length. Exact offsets, widths, and byte order must be specified in the protocol document before interoperability testing. Stream transports must handle partial reads/writes and multiple frames per read.
 
-### 10.3 Limits
+### 10.3 Message families
+
+- hello / welcome: protocol negotiation and peer/session establishment.
+- app.register / app.info: application registration and identity metadata.
+- service.discover / service.start / service.stop / service.status: service lifecycle and discovery.
+- rpc.request / rpc.response / rpc.cancel: service invocation and cancellation.
+- event.subscribe / event.publish / event.unsubscribe: authorized application/service events.
+- handle.open / handle.read / handle.write / handle.close: bounded file/data operations.
+- error: stable Runtime status and optional diagnostic detail.
+
+### 10.4 Limits
 
 Initial configurable defensive defaults:
 
 | Limit | Initial default |
 |---|---:|
-| Maximum frame | 1 MiB |
-| Maximum JSON nesting depth | 32 |
-| Maximum concurrent requests | 64 |
+| Maximum control frame | 64 KiB |
+| Maximum JSON nesting depth | 24 |
+| Maximum concurrent requests per session | 16 |
 | Request timeout | 30 seconds |
 | Heartbeat interval | 30 seconds |
+| Maximum event queue per subscriber | 64 events |
 
-These are starting defaults, not universal platform requirements. Constrained targets should use lower limits. The parser must reject oversized, malformed, deeply nested, or unsupported messages before unbounded allocation.
+These are initial X5-oriented defaults, not universal platform requirements. The parser must reject oversized, malformed, deeply nested, or unsupported messages before unbounded allocation. Backpressure and queue-full behavior must be explicit.
 
-### 10.4 Transports
+### 10.5 Transports
 
-- Linux daemon: Unix Domain Socket.
+- Linux/Buildroot Daemon: Unix Domain Socket, preferably SOCK_STREAM with length-prefixed frames.
+- Peer identity: Linux socket credentials where supported, combined with Runtime-installed app registration and permission policy.
+- Managed service channels: Daemon-mediated IPC initially; optional direct service channels may be added only after authorization/session setup.
 - RTOS: platform queue or another native transport.
 - Embedded: direct in-process dispatch; no IPC framing.
 
-### 10.5 Binary data
+### 10.6 Bulk data channel
 
-Large file, image, audio, or video payloads must not be embedded in JSON. Future versions may add chunked transfer, shared memory, file descriptors, or a dedicated data channel. v0.1 uses JSON only for small control/metadata messages.
+JSON is a control plane, not a bulk-data transport. Large file, image, audio, video, and archive payloads must not be Base64-encoded into JSON. v0.1 should provide file-handle and bounded chunked read/write operations. A later transport may use shared memory or descriptor passing where the platform supports it. Shared-memory setup, ownership, bounds, and lifetime must be explicit.
 
-### 10.6 Security
+File copy/move and other operations where both endpoints are Runtime services should execute inside the service/Daemon side so data does not round-trip through MiniApp.
 
-- Authenticate the peer using transport/OS identity where available.
-- Bind sessions to validated peer identity.
+### 10.7 Application-to-application communication
+
+Applications address services by stable service ID and API version, not by process ID or private socket path. The Runtime Broker validates caller identity and capability permissions before routing RPC or events. Event subscriptions are bounded and revocable. Application-to-application calls are logically direct but physically brokered in the initial implementation. Direct channels are a later optimization and must preserve Runtime authorization.
+
+### 10.8 Security
+
+- Authenticate peers using transport/OS identity where available.
+- Bind sessions to validated installed-app identity.
 - Do not trust a client-supplied app_id as authentication.
-- Check capability permissions for every privileged operation.
-- Validate paths and enforce configured storage roots.
-- Apply message size, request rate, and concurrency limits.
+- Check capability permissions for every privileged operation and every service invocation.
+- Validate package ownership, executable paths, and service dependencies.
+- Apply frame-size, request-rate, concurrency, event-queue, and per-app resource limits.
 - Reject unknown mandatory fields/message types and malformed frames.
 - Close or quarantine peers that repeatedly violate protocol rules.
 - Never expose unrestricted shell execution as a Runtime service.
@@ -515,26 +533,27 @@ Large file, image, audio, or video payloads must not be embedded in JSON. Future
 
 ## 11. Service APIs
 
-Filesystem, network, storage, logging, and other native operations are optional service modules, not mandatory dependencies of the Core.
+Filesystem, network, storage, logging, application services, and other native operations are Runtime-managed services, not mandatory dependencies of the Core.
 
-### 11.1 Filesystem service
+### 11.1 Service invocation model
 
-The filesystem service should provide asynchronous operations where blocking I/O is possible. It must enforce configured root directories, path normalization and traversal protection, explicit file-handle ownership, bounded read/write buffers, clear partial-read and partial-write semantics, and cancellation semantics where supported.
+A MiniApp invokes a service using its stable service ID and API version. The Runtime resolves or starts the service, checks the caller's permissions, forwards a bounded request, and returns only the data required by the UI. Service implementation details and native pointers never cross IPC.
 
-### 11.2 Network service
+### 11.2 Filesystem service
 
-The network service should provide bounded request concurrency, connection reuse where supported, explicit timeout and cancellation behavior, TLS verification through configured trust material, response size limits and streaming/chunked access for large bodies, and no blocking network work on the UI thread.
+The filesystem service provides root-scoped asynchronous operations, explicit file handles, bounded reads/writes, directory pagination, copy/move, and clear partial-I/O semantics. File handles are bound to the authenticated session/app and are invalidated or safely detached on disconnect. Large data is transferred through chunked operations or a dedicated data channel, not JSON Base64. Linux path traversal and symlink protection must use descriptor-relative operations where available.
 
-The Core must not require a particular HTTP library. A platform or service module may select an implementation.
+### 11.3 Network service
 
-### 11.3 Logging service
+The network service provides bounded request concurrency, shared connection reuse where appropriate, explicit timeout/cancellation, TLS verification through configured trust material, response-size limits, and streaming access for large bodies. Shared network services must isolate per-app credentials, cookies, and policy state.
 
-- Default level: Warning.
-- Debug/trace logs are opt-in.
-- Messages are length-bounded.
-- Modules use the shared logging interface.
-- Logging must not block latency-sensitive threads indefinitely.
-- Sensitive credentials, cookies, tokens, and private message content must not be logged.
+### 11.4 Logging and event services
+
+- Default log level: Warning.
+- Debug/trace logs are opt-in and length-bounded.
+- Sensitive credentials, cookies, tokens, and private content must not be logged.
+- Event delivery is asynchronous, bounded, and permission-checked.
+- Slow subscribers must not block publishers or the Daemon event loop.
 
 ---
 
@@ -542,11 +561,19 @@ The Core must not require a particular HTTP library. A platform or service modul
 
 A future application package may use the .har extension. The package format is not fully frozen in v0.1.
 
-A manifest should describe application ID and version, entry type (native, script, or host), required runtime ABI, required/provided capabilities, memory/task budgets, module dependencies, storage permissions, and optional engine backend requirement.
+An application manifest should describe:
+- Stable app ID, version, publisher/package identity, and required Runtime ABI.
+- MiniApp/UI package reference and optional Runtime business package reference.
+- Service declarations: stable service ID, API version, executable/module entry, instance scope, startup policy, idle timeout, and placement requirement.
+- Dependencies on shared Runtime services/modules with version constraints.
+- Required/provided capabilities and explicit permission requests.
+- Storage roots, network permissions, and inter-app service/event permissions.
+- Memory, task, IPC, and data-channel budgets.
+- CPU architecture/ABI requirements (including ARM EABI hard-float where applicable).
 
-The manifest is declarative metadata, not a substitute for runtime permission checks. Installation, signature verification, and update policy require a separate specification.
+Installation registers the app with Runtime, validates package metadata and binary compatibility, stages business binaries in Runtime-managed locations, resolves dependencies, and commits registration atomically. Uninstall removes app-owned binaries and registrations only after services stop and references are released; shared dependencies are retained while referenced. User data is not implicitly deleted or migrated.
 
----
+The manifest is declarative metadata, not a substitute for Runtime permission checks. Package authenticity/signature verification and update transaction policy require a separate specification.
 
 ## 13. Build system and feature selection
 
