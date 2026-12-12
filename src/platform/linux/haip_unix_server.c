@@ -11,6 +11,12 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+void haip_unix_server_init(haip_unix_server_t *server) {
+  if (server == NULL) return;
+  memset(server, 0, sizeof(*server));
+  server->fd = -1;
+}
+
 static int haip_unix_set_cloexec(int fd) {
   int flags = fcntl(fd, F_GETFD, 0);
   if (flags < 0) return -1;
