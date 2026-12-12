@@ -810,18 +810,3 @@ The following remain intentionally open until implementation evidence exists:
 - Vela-specific process, memory protection, IPC, dynamic loading, and networking capabilities.
 
 These decisions must be resolved through implementation evidence and target measurements, not assumptions.
-
-## 19. Open decisions for later revisions
-
-The following are intentionally not frozen by v0.1:
-
-- Exact exported symbol naming and ABI compatibility policy details.
-- Exact HAIP header offsets, message type registry, and JSON schema.
-- Exact filesystem and network service API surface.
-- Application package signature and trust policy.
-- Daemon privilege model and service identity model.
-- Whether the ARMv7 target can meet the preliminary 256 KiB Core memory target.
-- Whether QuickJS is viable on each target and under which configuration.
-- Vela-specific process, memory protection, dynamic loading, and networking capabilities.
-
-These decisions must be resolved through implementation evidence and target measurements, not assumptions.
