@@ -59,6 +59,7 @@ The portable `hyperapps/haip_message.h` codec is independent of sockets and fron
 ## Linux Unix Domain Socket adapter (initial)
 
 - `haip_unix_set_nonblocking()` preserves existing descriptor flags.
+- `haip_unix_get_peer_credentials()` retrieves kernel-provided PID/UID/GID via Linux SO_PEERCRED; the host still maps these credentials to an installed app identity.
 - `haip_unix_tx_init()` + `haip_unix_tx_flush()` retain partial-write progress; the payload remains borrowed until the send completes.
 - `haip_unix_rx_init()` + `haip_unix_rx_read()` incrementally collect a four-byte frame header and a bounded payload into caller-provided storage.
 - `HA_ERR_BUSY` means retry after the descriptor becomes writable/readable; `HA_ERR_DISCONNECTED` signals peer closure/reset.
