@@ -22,12 +22,13 @@ Embedded mode remains available for tests, development, and constrained targets;
 - Versioned status and lifecycle API.
 - Pluggable allocator interface.
 - Bounded host-neutral C Client SDK with request correlation, cancellation, disconnect completion, and owner-thread callback contract.
-- HAIP v0.1 four-byte big-endian length-prefix framing helpers (JSON envelope parsing and socket transport remain pending).
+- HAIP v0.1 four-byte big-endian length-prefix framing helpers.
+- Optional Linux nonblocking Unix Domain Socket stream primitives with incremental partial-frame send/receive; enabled with `-DHA_ENABLE_UNIX_SOCKET=ON`.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The Daemon, Unix Domain Socket transport, HAIP JSON envelope/authentication, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The current Client SDK is transport-injected and does not yet open sockets itself. See the GitHub issues for executable milestones.
+The Daemon, socket lifecycle/event-loop integration, HAIP JSON envelope/authentication, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The current Client SDK remains transport-injected; the optional Linux adapter supplies low-level frame I/O but does not create/connect sockets or integrate an event loop. See the GitHub issues for executable milestones.
 
 ## Build
 
