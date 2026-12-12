@@ -272,7 +272,8 @@ ha_status_t haip_message_decode(const char *json,size_t size,haip_message_t *out
     else if(strcmp(key,"method")==0)bit=64u;
     else if(strcmp(key,"data")==0)bit=128u;
     else return HA_ERR_INVALID_ARGUMENT;
-    if((seen&bit)!=0u)return HA_ERR_INVALID_ARGUMENT;seen|=bit;
+    if ((seen & bit) != 0u) return HA_ERR_INVALID_ARGUMENT;
+    seen |= bit;
     if(bit==1u) { if(!parse_number(&c,&number)||number!=HAIP_MESSAGE_VERSION)return HA_ERR_ABI_MISMATCH; }
     else if(bit==2u) { char type[16];if(!copy_string(&c,type,sizeof(type)))return HA_ERR_INVALID_ARGUMENT;out->type=parse_type(type);if(out->type==0)return HA_ERR_NOT_SUPPORTED; }
     else if(bit==4u||bit==8u) { if(!parse_number(&c,&number))return HA_ERR_INVALID_ARGUMENT;if(bit==4u)out->request_id=number;else out->session_id=number; }
