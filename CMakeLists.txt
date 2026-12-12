@@ -13,6 +13,14 @@ option(HA_ENABLE_FILESYSTEM "Enable filesystem service" OFF)
 option(HA_ENABLE_WORKER_POOL "Enable worker pool" OFF)
 option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
 option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
+option(HA_ENABLE_UNIX_SOCKET "Enable Linux Unix Domain Socket transport adapter" OFF)
+
+if(HA_ENABLE_UNIX_SOCKET)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "HA_ENABLE_UNIX_SOCKET is currently supported only on Linux")
+  endif()
+  list(APPEND HA_CORE_SOURCES src/platform/linux/haip_unix.c)
+endif()
 
 set(HA_CORE_SOURCES
   src/core/runtime.c
@@ -48,6 +56,11 @@ if(HA_BUILD_TESTS)
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)
+  if(HA_ENABLE_UNIX_SOCKET)
+    add_executable(ha_haip_unix_tests tests/unit/test_haip_unix.c)
+    target_link_libraries(ha_haip_unix_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-haip-unix COMMAND ha_haip_unix_tests)
+  endif()
 endif()
 include(GNUInstallDirs)
 install(TARGETS hyperapps_runtime EXPORT HyperAppsRuntimeTargets
