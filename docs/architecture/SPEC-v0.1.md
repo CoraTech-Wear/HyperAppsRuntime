@@ -577,28 +577,30 @@ The manifest is declarative metadata, not a substitute for Runtime permission ch
 
 ## 13. Build system and feature selection
 
-CMake is the initial build system. The build must allow a minimal Core without optional services.
+CMake is the initial build system. The project must support both the X5 Daemon deployment and a minimal Embedded Core build.
 
-Initial option names (subject to refinement during M0):
+Initial options (subject to refinement during implementation):
 
     option(HA_ENABLE_JS_ENGINE "Enable optional JS engine backend" OFF)
-    option(HA_ENABLE_IPC "Enable IPC protocol and transport" ON)
+    option(HA_ENABLE_IPC "Enable HAIP protocol and transport" ON)
     option(HA_ENABLE_NETWORK "Enable network service" ON)
     option(HA_ENABLE_FILESYSTEM "Enable filesystem service" ON)
     option(HA_ENABLE_WORKER_POOL "Enable worker pool" OFF)
-    option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
+    option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" ON)
     option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
+    option(HA_BUILD_DAEMON "Build Runtime manager daemon" ON)
+    option(HA_BUILD_EMBEDDED "Build Embedded compatibility runtime" ON)
 
 Configuration rules:
-- Disabling JS must not break Core compilation.
+- Disabling JS must not break Core or Daemon compilation.
 - Disabling IPC must not break Embedded mode.
-- Disabling process management must not break native or embedded applications.
+- Disabling process management must not break Core-only or Embedded builds.
+- X5 release configuration enables Daemon, IPC, Linux process management, and required service backends.
+- Embedded/minimal configuration disables Daemon, IPC, and process management.
 - Enabling a service must fail clearly if its required platform capability is unavailable.
 - Build options must not silently pull in unrelated dependencies.
 - Cross-compilation toolchain files must be supported.
-- The minimal Core build should be a first-class CI target.
-
----
+- The minimal Core and X5 Daemon configurations are separate CI targets.
 
 ## 14. Suggested repository layout
 
@@ -606,46 +608,40 @@ Configuration rules:
     ├── CMakeLists.txt
     ├── README.md
     ├── LICENSE
-    ├── include/
-    │   └── hyperapps/
-    │       ├── runtime.h
-    │       ├── status.h
-    │       ├── app.h
-    │       ├── task.h
-    │       ├── module.h
-    │       ├── platform.h
-    │       └── services/
+    ├── include/hyperapps/
+    │   ├── runtime.h
+    │   ├── status.h
+    │   ├── app.h
+    │   ├── task.h
+    │   ├── service.h
+    │   ├── module.h
+    │   ├── platform.h
+    │   └── services/
     ├── src/
     │   ├── core/
     │   ├── scheduler/
     │   ├── memory/
+    │   ├── app/
+    │   ├── service/
     │   ├── module/
-    │   ├── ipc/
-    │   └── services/
-    ├── platform/
-    │   ├── linux/
-    │   └── vela/
-    ├── backends/
-    │   └── js/
-    │       └── quickjs/
-    ├── hosts/
-    │   ├── daemon/
-    │   └── examples/
+    │   └── ipc/
+    ├── platform/linux/
+    ├── platform/vela/
+    ├── hosts/daemon/
+    ├── clients/miniapp-bridge/
+    ├── services/
+    │   ├── filesystem/
+    │   └── network/
+    ├── backends/js/quickjs/
     ├── tests/
-    │   ├── unit/
-    │   ├── integration/
-    │   └── abi/
     ├── docs/
     │   ├── architecture/
     │   ├── abi/
     │   ├── protocol/
     │   └── porting/
-    └── .github/
-        └── workflows/
+    └── .github/workflows/
 
-This is a proposed organization. Directories may be introduced incrementally; empty scaffolding is not a deliverable by itself.
-
----
+Directories may be introduced incrementally; empty scaffolding is not a deliverable by itself.
 
 ## 15. Security and isolation model
 
@@ -706,112 +702,114 @@ The 256 KiB Embedded Core figure is only a preliminary planning target until the
 
 ## 17. Migration and integration plan
 
-### Phase 1 — Runtime foundation
+### Phase 1 — Core and ABI foundation
 
-Create the independent C11 project, public ABI, build options, status model, allocator abstraction, and minimal tests. No HyperFile business logic is migrated yet.
+Keep the existing C11 Core, allocator, status model, and lifecycle API small and portable. Stabilize ABI compatibility and host tests. No HyperFile business logic is moved into Core.
 
-### Phase 2 — Embedded integration
+### Phase 2 — Daemon and HAIP control plane
 
-Build a small native bridge that can be called from MiniApp. Keep MiniApp responsible for UI and JavaScript. Move one bounded native operation at a time behind Runtime APIs.
+Implement the Linux Daemon Host, Unix Domain Socket server, framed JSON protocol, peer identity, request correlation, and bounded client sessions. Daemon-first is the X5 integration path; Embedded remains a test/compatibility build.
 
-### Phase 3 — Core services
+### Phase 3 — App and Service Manager
 
-Introduce filesystem and network service modules with asynchronous APIs, bounded queues, explicit ownership, and target-side tests.
+Implement app registration, manifest validation, service discovery, dependency resolution, on-demand startup, process supervision, idle timeout, active-reference tracking, and clean shutdown. Application business services default to separate processes.
 
-### Phase 4 — Optional execution backend
+### Phase 4 — Shared services and data plane
 
-Add the QuickJS adapter only if a concrete Script Application use case requires it. It remains independently configurable and must not affect the MiniApp-owned JS engine.
+Implement task service, root-scoped filesystem service, network service, file handles, chunked transfer, and later optional shared memory. Keep control JSON small. Runtime-internal copy/move operations must not route bulk data through MiniApp.
 
-### Phase 5 — Daemon and HAIP
+### Phase 5 — MiniApp IPC Bridge
 
-Implement the manager daemon and IPC after Embedded Core and service contracts are stable. Add process supervision only on platforms that support it.
+Provide a thin bridge that connects MiniApp to the Daemon, registers the installed app identity, invokes services, and marshals async results to the host-owned JS thread. Preserve UI, Vue/page lifecycle, and existing JS-facing behavior during migration.
 
-### Phase 6 — Additional platform support
+### Phase 6 — HyperFile and other app migration
 
-Port Platform Adapter interfaces to Vela/RTOS and validate actual capabilities and memory limits. Do not promise unsupported process or dynamic-loading features.
+Move reusable native capabilities into Runtime-managed services. Keep app-specific routes, auth policy, AMR/package logic, UI content, and business policy in their owning apps. Migrate one service at a time and preserve compatibility until device parity is verified.
+
+### Phase 7 — Optional backends and additional platforms
+
+Add optional QuickJS only for concrete Runtime-managed script workloads. Port Core/service contracts to Vela/RTOS according to actual process, MMU, IPC, and dynamic-loading capabilities.
 
 ### Migration constraints
 
-- HyperFile remains a consumer, not a Runtime dependency.
-- Do not migrate user data as part of Runtime Core introduction.
-- Do not change the current MiniApp UI/navigation architecture merely to adopt Runtime.
-- Remove legacy shell-based native operations only when the corresponding Runtime service is implemented and verified.
-- Do not maintain a permanent Falcon compatibility layer; implement a focused bridge for the host APIs actually needed.
-
----
+- HyperFile and other MiniApps remain consumers, not Runtime dependencies.
+- Do not migrate user data as part of Runtime introduction.
+- Do not change MiniApp UI/navigation architecture.
+- Do not bundle each application's business native library into the MiniApp when that capability belongs in a Runtime service.
+- Do not load untrusted application modules into the Daemon process.
+- No arbitrary shell execution API.
+- No unbounded queues or detached thread-per-request behavior.
+- Core must not depend on HyperFile headers, IDs, paths, manifest formats, or business logic.
+- Remove legacy native helpers only after target-side parity tests.
 
 ## 18. Development milestones and GitHub issue breakdown
 
-Issues below are an execution plan. They are not created by this document.
+Issues below are the execution plan; repository issues track implementation status.
 
-### M0 — Project foundation
+### M0 — Core and target foundation
 
-1. **Repository skeleton and CMake baseline** — create the minimal C11 project and build targets.
-2. **Compiler and platform baseline** — establish Linux host and ARMv7 cross-build configurations.
-3. **Public status and version headers** — define status codes, ABI version, export macros, and include conventions.
-4. **Runtime lifecycle API** — implement create/start/stop/destroy with deterministic ownership.
-5. **Allocator abstraction** — route Core allocations through the allocator interface.
-6. **CI build matrix** — build minimal Core and feature combinations; run basic tests.
+1. C11 Core baseline, public ABI, allocator, and lifecycle tests.
+2. ARMv7 hard-float cross-compilation and ABI validation.
+3. GCC/Clang CI plus minimal Embedded build.
 
-### M1 — Runtime Core
+### M1 — Daemon and IPC foundation
 
-7. **Core object model** — define runtime, app, task, and service opaque objects.
-8. **Capability registry** — register and query platform/service capabilities.
-9. **Platform Adapter interfaces** — define OS-neutral memory, thread, queue, timer, and logging contracts.
-10. **Event loop** — implement a minimal bounded event loop.
-11. **Task submission and completion** — implement async task lifecycle and completion dispatch.
-12. **Resource accounting** — add per-domain counters, limits, and high-water statistics.
+4. Linux Daemon bootstrap and single-instance lifecycle.
+5. HAIP frame specification and bounded JSON codec.
+6. Unix Domain Socket server/client, peer credentials, sessions, and request correlation.
+7. IPC fuzzing, disconnect handling, backpressure, and resource limits.
 
-### M2 — Execution and native modules
+### M2 — App and service management
 
-13. **Execution backend interface** — define optional engine adapter contract without a mandatory engine dependency.
-14. **QuickJS backend prototype** — optional build target, isolated from Core.
-15. **Engine owner-thread dispatch** — enforce context ownership and completion marshalling.
-16. **Native module descriptor ABI** — define descriptor, entry point, dependencies, and lifecycle.
-17. **Static module registry** — support static registration.
-18. **Dynamic module loader interface** — implement only on platforms that support it.
-19. **Module lifetime safety** — prevent unload while references or calls remain active.
+8. Application manifest schema and registration.
+9. Runtime package staging, validation, and atomic install/uninstall.
+10. Service registry, discovery, API version negotiation, and dependency resolution.
+11. Managed process supervisor and service health state.
+12. On-demand startup, active-client tracking, idle reclamation, and restart policy.
 
-### M3 — Application and services
+### M3 — Shared service layer
 
-20. **Application manifest schema** — define initial manifest fields and validation.
-21. **Application state manager** — implement platform-independent app state tracking.
-22. **Permission/capability checks** — enforce capability checks at service boundaries.
-23. **Filesystem service interface** — define bounded, ownership-safe file APIs.
-24. **Linux filesystem service** — implement and test the Linux backend.
-25. **Network service interface** — define bounded async request/response operations.
-26. **Linux network service** — implement a reusable, bounded network backend.
+13. Bounded task service and async completion.
+14. Root-scoped filesystem service and file handles.
+15. Chunked file data channel; shared memory remains a later optimization.
+16. Network service with shared connection infrastructure and per-app credential isolation.
+17. Service permission/capability enforcement.
 
-### M4 — IPC and daemon
+### M4 — MiniApp and inter-app integration
 
-27. **HAIP frame specification** — freeze header fields, widths, byte order, and message types.
-28. **JSON codec** — implement bounded parsing/serialization and validation.
-29. **Request correlation and timeout** — implement request IDs, sessions, and timeout handling.
-30. **Unix Domain Socket transport** — add Linux daemon transport.
-31. **Runtime manager daemon skeleton** — create the optional manager process.
-32. **Peer identity and authorization** — validate peers and enforce capability permissions.
-33. **Managed process supervisor** — implement process lifecycle in the daemon host.
-34. **IPC integration and fuzz tests** — test malformed frames, limits, disconnects, and concurrency.
+18. MiniApp Native IPC Bridge and JS owner-thread completion.
+19. Service-based RPC and bounded event bus for app-to-app communication.
+20. HyperFile migration adapter and compatibility tests.
+21. EPUB as an optional HyperFile business service.
 
-### M5 — Embedded and RTOS
+### M5 — Modules, resource management, and platform portability
 
-35. **MiniApp Native Bridge example** — demonstrate host-owned JS calling Embedded Runtime APIs.
-36. **Embedded mode lifecycle and dispatch** — verify no daemon or IPC is required.
-37. **Vela Platform Adapter baseline** — implement supported RTOS primitives.
-38. **Static services for Vela** — support static module/service registration.
-39. **RTOS resource and stack measurement** — record memory, stack, and scheduling limits.
-40. **Cross-platform conformance tests** — run common Core tests on Linux and Vela.
-41. **Porting and integration guide** — document host integration and capability limitations.
-
-### Suggested issue labels
-
-architecture, core, abi, engine, scheduler, ipc, daemon, embedded, platform-linux, platform-vela, memory, security, testing, documentation, breaking-change.
+22. Trusted Daemon-resident system module policy.
+23. Dynamic module/package ABI and dependency management.
+24. Per-app/service memory, task, IPC, and data budgets.
+25. Vela static-service profile and capability reporting.
+26. ARMv7 device validation and performance/memory benchmarks.
 
 ### Recommended execution order
 
-Start with M0 issues 1–6. Do not begin HyperFile business-service migration before the public ABI, lifecycle, allocator, and minimal CI baseline are stable. After M0, prioritize M1 issues 7–12. The first meaningful demo should prove an async native task and completion dispatch in Embedded mode; a JS backend is not required for that demo.
+Do not start by moving all HyperFile native libraries. First prove the Daemon/HAIP path with a small service, then app registration and on-demand lifecycle, then shared filesystem/task services, then MiniApp Bridge. Keep the minimal C11 Core build green throughout. The first X5 demo should show a MiniApp connecting to the Daemon, requesting a service, and receiving a bounded response without loading that service's business library into the MiniApp process.
 
----
+## 19. Open decisions for later revisions
+
+The following remain intentionally open until implementation evidence exists:
+
+- Exact HAIP header offsets, message type registry, and JSON schemas.
+- Exact service API and file-handle contract.
+- Package signature, trust roots, and atomic update/rollback policy.
+- Daemon privilege model, socket ownership, and peer-to-app identity binding.
+- Per-service idle timeout defaults and behavior during active background tasks.
+- Which low-risk shared primitives, if any, may run inside the Daemon process.
+- Direct app-to-app channel optimization beyond initial Runtime Broker routing.
+- Shared-memory transport requirements and measured benefit on ARMv7.
+- ARMv7 Daemon resident-memory budget and per-service process overhead.
+- Vela-specific process, memory protection, IPC, dynamic loading, and networking capabilities.
+
+These decisions must be resolved through implementation evidence and target measurements, not assumptions.
 
 ## 19. Open decisions for later revisions
 
