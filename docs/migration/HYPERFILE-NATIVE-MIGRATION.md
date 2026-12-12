@@ -7,86 +7,103 @@ Status: source inventory and migration boundaries. No HyperFile source has been 
 
 ## Objective
 
-Move reusable native capabilities into HyperAppsRuntime while keeping HyperFile-specific behavior in HyperFile. The existing MiniApp remains the UI and JavaScript host. Migration is incremental: HyperFile must continue to build and run between steps.
+Move reusable native capabilities into HyperAppsRuntime while keeping HyperFile-specific behavior in HyperFile. HyperFile remains a MiniApp UI host; Runtime owns reusable native services and independently managed business services. On X5, MiniApp communicates with the Runtime Daemon through HAIP and does not load each business service's native libraries.
+
+No user data migration is part of this work.
+
+## Target deployment model
+
+- One HyperAppsRuntime Daemon manages installed apps, service discovery, permissions, IPC, process supervision, and idle reclamation.
+- MiniApp contains a thin native IPC bridge and continues to own UI, Vue/page lifecycle, navigation, and JS context.
+- Shared capabilities are exposed as Runtime services. Multiple apps call one service instance rather than each loading its own implementation.
+- Application-specific native business binaries are installed under Runtime-managed package locations and launched on demand.
+- Hybrid isolation applies: trusted small system modules may be Daemon-resident; business services default to separate processes.
+- Service lifecycle is on-demand with idle reclamation. Active requests, background work, dependent services, and pinned handles prevent premature stop.
+- JSON IPC carries control and metadata only. File handles and bounded chunked data channels carry bulk content; shared memory is a later optimization.
 
 ## Source inventory and destination
 
 | Existing source | Responsibility | Destination | Migration rule |
 |---|---|---|---|
-| native/file_manager.c and .h | Root-relative listing, mkdir, delete, copy, path resolution | Runtime filesystem service | Reimplement behind portable APIs; keep JSON formatting and app policy out of Core. Review symlink and TOCTOU safety. |
-| native/local_ops_plugin.c | QuickJS JSAPI, async fork/wait tasks, AMR install/update, app start/uninstall, script execution | Runtime task/process services plus HyperFile adapter | Move bounded task scheduling and generic process primitives. Keep AMR and HyperFile app actions in HyperFile. Never expose arbitrary shell execution as a generic Runtime API. |
-| native/http_server.c and .h | HTTP upload/download, auth, app registry endpoints, file transfer | HyperFile service using Runtime services | Keep routes, auth policy, web UI, and HyperFile semantics in HyperFile. Extract only reusable socket/stream/task primitives. |
-| native/http_plugin.c | QuickJS wrapper for HTTP server | Transitional MiniApp bridge | Replace direct thread/server ownership with Runtime-backed calls while preserving current JS-facing behavior during migration. |
-| native/http_controller_plugin.c | Locate/copy daemon binaries, launch/stop daemon, control socket | Transitional HyperFile host adapter | Daemon supervision belongs to Runtime Host long term. Keep app-specific package paths and package discovery outside Core. |
-| native/epub_parser.c and third_party/miniz | EPUB ZIP/container parsing and text extraction | Optional EPUB/document module | Keep out of Core. Make it standalone with explicit allocator and bounded input/output before registering it as an optional module. |
-| native/epub_plugin.c | QuickJS async task registry and EPUB API | HyperFile adapter plus Runtime task service | Remove detached pthread-per-parse; submit bounded Runtime tasks and marshal completion to the MiniApp JS owner thread. |
+| native/file_manager.c and .h | Root-relative listing, mkdir, delete, copy, path resolution | Runtime filesystem service | Reimplement behind portable APIs; file handles and chunked transfer; keep HyperFile path policy and JSON formatting in its adapter. |
+| native/local_ops_plugin.c | QuickJS JSAPI, async fork/wait tasks, AMR install/update, app start/uninstall, script execution | Runtime task/process services plus HyperFile package adapter | Move bounded task scheduling and generic managed-service lifecycle. Keep AMR and HyperFile app/package policy in HyperFile. Never expose arbitrary shell execution. |
+| native/http_server.c and .h | HTTP upload/download, auth, app registry endpoints, file transfer | HyperFile service using Runtime services | Keep routes, auth policy, web UI, and HyperFile semantics in HyperFile. Use Runtime filesystem, task, and network services. |
+| native/http_plugin.c | QuickJS JSAPI wrapper for HTTP server | MiniApp IPC bridge / compatibility adapter | Replace direct thread/server ownership with Runtime-backed service calls while preserving JS-facing behavior during migration. |
+| native/http_controller_plugin.c | Locate/copy daemon binaries, launch/stop daemon, control socket | Transitional HyperFile adapter | Runtime Daemon becomes the manager. Remove HyperFile-owned Runtime supervision after parity; keep package-specific paths outside Core. |
+| native/epub_parser.c and third_party/miniz | EPUB ZIP/container parsing and text extraction | Optional HyperFile EPUB business service | Keep parser outside Core. Bound archive, entry, output, memory, and task sizes. |
+| native/epub_plugin.c | QuickJS async task registry and EPUB API | HyperFile UI adapter plus EPUB service | Replace detached pthread-per-parse with bounded service requests; return only UI-required metadata/text chunks. |
 | native/amr_info.c and .h | AMR manifest parsing and App ID checks | HyperFile package module | App/package-specific; do not move into generic Runtime Core. |
-| native/amr_update.c and updater_main.c | HyperFile self-update | HyperFile updater | Keep app-specific update policy in HyperFile. Runtime may later provide safe process/file primitives. |
-| native/app_manager.c and .h | HyperFile app registry, install state, start/uninstall policy | HyperFile application-management module | Keep policy and registry in HyperFile; move only generic process lifecycle primitives to Runtime Host. |
+| native/amr_update.c and updater_main.c | HyperFile self-update | HyperFile updater | Keep app-specific update policy in HyperFile. Runtime may provide safe package/file/process primitives. |
+| native/app_manager.c and .h | HyperFile app registry, install state, start/uninstall policy | HyperFile application adapter | Runtime owns Runtime service package registration and lifecycle; HyperFile retains its own MiniApp/UI and product-level install policy. |
 | native/web_shell.c and .h | Embedded HyperFile upload/login pages | HyperFile service | Remains app-specific UI/content. |
-| native/httpd_main.c | Standalone HyperFile HTTP daemon entry point | HyperFile daemon initially | Do not fold HTTP routes into Runtime Core. |
-| native/third_party/miniz | ZIP/DEFLATE dependency | Optional EPUB module dependency | Preserve its license and isolate it from Core. |
-| libs/*.so | Architecture-specific compiled binaries | Build artifacts only | Rebuild against the Runtime ABI; do not copy old binaries into Runtime. |
+| native/httpd_main.c | Standalone HyperFile HTTP daemon entry point | HyperFile service initially | Keep HTTP routes and product policy out of Runtime Core. Reassess whether it should remain a separate process after Runtime network service is available. |
+| native/third_party/miniz | ZIP/DEFLATE dependency | Optional EPUB service dependency | Preserve its license and isolate it from Core. |
+| libs/*.so | Architecture-specific compiled binaries | Build artifacts only | Do not copy old binaries into Runtime. Rebuild service binaries against the target ABI and package contract. |
 
-## Migration order for fastest useful result
+## Migration order
 
-### Stage 0 — Runtime Core foundation
+### Stage 0 — Core and target foundation
 
-- C11 project and CMake baseline.
-- Public status/version headers.
-- Runtime lifecycle and allocator interface.
-- Minimal tests and CI.
+- Keep the existing C11 Core, public ABI, allocator, and lifecycle.
+- Finalize ABI compatibility and ARMv7 hard-float build.
+- Keep the minimal Core free of POSIX, JS engine, and HyperFile dependencies.
 
-### Stage 1 — Runtime task service
+### Stage 1 — Daemon and HAIP control plane
 
-This unlocks the largest cross-cutting improvement:
-- Bounded task queue.
-- Configurable worker count; default zero/disabled.
-- Explicit submit/cancel/query/release lifecycle.
-- Completion callback dispatch into a host-provided event loop.
-- No per-operation detached thread creation.
-- No implicit daemon startup in Embedded mode.
+- Implement a single-instance Linux/Buildroot Daemon.
+- Add Unix Domain Socket transport with length-prefixed frames.
+- Add bounded JSON codec, request IDs, sessions, timeouts, and cancellation.
+- Authenticate local peers and bind sessions to Runtime-registered app identities.
+- Implement bounded backpressure and disconnect cleanup.
 
-### Stage 2 — Filesystem service
+### Stage 2 — App and Service Manager
 
-Port useful operations from native/file_manager.c behind generic APIs:
-- stat/type/size;
-- directory iteration;
-- mkdir;
-- open/read/write/close;
-- copy/remove;
-- canonical/root-relative path validation.
+- Define manifest fields for Runtime business packages, service IDs, API versions, dependencies, permissions, budgets, and idle policy.
+- Register installed MiniApps and stage business binaries in Runtime-managed locations.
+- Resolve service dependencies and start services on first request.
+- Default business services to separate managed processes.
+- Track clients, active calls, dependent services, background work, and open handles.
+- Stop a service only after its idle timeout and only when no active references remain.
 
-Use a Platform Adapter. Linux path traversal protection should be descriptor-relative (for example openat with no-follow constraints) where available; string-prefix checks alone are insufficient. Keep JSON serialization in the HyperFile bridge, not Runtime Core.
+### Stage 3 — Shared task and filesystem services
 
-### Stage 3 — MiniApp Native Bridge
+- Add bounded task submit/query/cancel/release.
+- Add root-scoped filesystem APIs, explicit handles, pagination, and partial read/write semantics.
+- Transfer file data through bounded chunks or a dedicated data channel; never Base64 large files into JSON.
+- Keep file copy/move inside Runtime services when possible.
+- Enforce traversal and symlink protections using descriptor-relative Linux operations where available.
+
+### Stage 4 — MiniApp IPC Bridge
 
 - Keep MiniApp as UI and JS host.
-- Add a thin bridge translating MiniApp calls to Runtime C APIs.
-- Copy data across the JS/native boundary; never share JS engine pointers with Runtime workers.
-- Deliver async completions on the host's valid JS callback thread.
-- Retain current JS-facing method names until each caller is migrated and tested.
+- Add a thin native bridge to the Daemon.
+- Register the installed app identity through a trusted host/installer mechanism; do not accept arbitrary client-supplied app IDs as authentication.
+- Deliver asynchronous completions on the MiniApp JS owner thread.
+- Keep existing JS-facing method names until each caller is migrated and tested.
 
-### Stage 4 — HTTP and file transfer
+### Stage 5 — HyperFile service migration
 
-- Keep HyperFile routes, authentication, upload page, and app registry behavior in HyperFile.
-- Replace blocking/independent worker behavior with Runtime task and filesystem services.
-- Move daemon supervision only after Runtime Host/process APIs exist.
-- Preserve current network behavior and access-control checks.
+- Move reusable filesystem and task behavior first.
+- Keep HTTP routes, authentication, web UI, AMR, app-specific package policy, and product behavior in HyperFile.
+- Move EPUB parsing into an optional managed business service.
+- Return only UI-required data and stream large content in bounded chunks.
+- Remove duplicated native libraries from the MiniApp package only after Runtime service parity and target tests.
 
-### Stage 5 — EPUB
+### Stage 6 — Inter-app services and module reuse
 
-- Keep EPUB parsing optional and outside Core.
-- Reuse the existing parser/miniz initially, but remove detached-thread-per-request behavior.
-- Bound archive size, entry size, total extracted text, task count, and result retention.
-- Return results through host-thread completion dispatch.
+- Expose stable service IDs and versioned RPC contracts.
+- Add permission-checked events and service discovery.
+- Allow multiple MiniApps to reuse shared HTTP/TLS, filesystem, and other services.
+- Keep app-to-app calls brokered by Runtime initially; direct channels are a later optimization.
+- Add shared-memory transport only if ARMv7 benchmarks justify its complexity.
 
-### Stage 6 — Retire legacy native helpers
+### Stage 7 — Retire legacy helpers
 
 Only after target-side parity tests:
 - Remove duplicated file/process/thread implementations.
-- Rebuild ARMv7 hard-float / glibc 2.23 artifacts against the new ABI.
-- Keep HyperFile app-specific package/update logic in its own repository.
+- Rebuild ARMv7 hard-float / glibc 2.23 service binaries against the new ABI.
+- Preserve HyperFile app-specific package/update logic in its own repository.
+- Keep user data paths and contents unchanged.
 
 ## Compatibility and safety constraints
 
@@ -94,16 +111,22 @@ Only after target-side parity tests:
 - Existing HyperFile JS-facing APIs remain compatible during each migration stage.
 - No arbitrary shell execution API is added to Runtime.
 - No unbounded queues or detached thread-per-request behavior.
-- No JS engine is required by Runtime Core.
-- Core must not depend on HyperFile headers, IDs, paths, manifest formats, or business logic.
+- No untrusted application binary is loaded into the Daemon process.
+- Runtime Core does not depend on HyperFile headers, IDs, paths, manifest formats, or business logic.
+- Service identity and permissions are verified by Runtime; client-supplied app IDs are not authentication.
+- A service is not reclaimed while it has active requests, background work, dependencies, or pinned handles.
+- Shared dependencies are not uninstalled while referenced by any registered app/service.
 - Existing shared libraries are not proof of source compatibility; target binaries must be rebuilt and checked.
 - Every stage must pass host tests before ARMv7 device validation.
 
-## First migration acceptance criteria
+## First end-to-end acceptance criteria
 
-1. HyperAppsRuntime builds as a minimal C11 library with JS disabled.
-2. Runtime lifecycle and allocator tests pass.
-3. A Runtime task can be submitted and completed without creating a thread per request.
-4. Filesystem APIs operate under a configured root and reject traversal/symlink escapes.
-5. MiniApp can call Embedded Runtime through a native bridge without changing its UI/page architecture.
-6. HyperFile continues using its app-specific HTTP, AMR, app-manager, and EPUB behavior until replacements pass device tests.
+1. Runtime builds as a minimal C11 Core with JS disabled.
+2. Daemon starts once and exposes a Unix Domain Socket with bounded HAIP framing.
+3. A registered MiniApp connects through a thin native bridge and is authenticated as its installed app identity.
+4. A service is started on demand, receives an RPC request, and returns a bounded response.
+5. A second authorized MiniApp can call the same service instance.
+6. The service is reclaimed after its idle timeout only when no active work or references remain.
+7. MiniApp UI and JS/page lifecycle remain unchanged.
+8. No large file content is transported as JSON/Base64.
+9. Host tests pass; ARMv7 device behavior is reported separately and is not claimed until tested.
