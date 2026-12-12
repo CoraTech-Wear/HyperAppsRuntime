@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <fcntl.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -45,7 +46,7 @@ int main(void) {
   address.sun_family = AF_UNIX;
   (void)strncpy(address.sun_path, path, sizeof(address.sun_path) - 1u);
   assert(connect(client_fd, (const struct sockaddr *)&address,
-                 (socklen_t)(sizeof(address.sun_family) + strlen(path) + 1u)) == 0);
+                 (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(path) + 1u)) == 0);
 
   assert(haip_unix_server_accept(&server, &accepted_fd) == HA_OK);
   flags = fcntl(accepted_fd, F_GETFL, 0);
