@@ -521,7 +521,7 @@ These are initial X5-oriented defaults, not universal platform requirements. The
 
 JSON is a control plane, not a bulk-data transport. Large file, image, audio, video, and archive payloads must not be Base64-encoded into JSON. v0.1 should provide file-handle and bounded chunked read/write operations. A later transport may use shared memory or descriptor passing where the platform supports it. Shared-memory setup, ownership, bounds, and lifetime must be explicit.
 
-File copy/move and other operations where both endpoints are Runtime services should execute inside the service/Daemon side so data does not round-trip through MiniApp.
+File copy/move and other operations where both endpoints are Runtime services should execute inside the service/Daemon side so data does not round-trip through a frontend client.
 
 ### 10.7 Application-to-application communication
 
@@ -583,7 +583,7 @@ An application manifest should describe:
 
 Installation registers the app with Runtime, validates package metadata and binary compatibility, stages business binaries in Runtime-managed locations, resolves dependencies, and commits registration atomically. Uninstall removes app-owned binaries and registrations only after services stop and references are released; shared dependencies are retained while referenced. User data is not implicitly deleted or migrated.
 
-The manifest is declarative metadata, not a substitute for Runtime permission checks. Package authenticity/signature verification and update transaction policy require a separate specification.
+The manifest is declarative metadata, not a substitute for Runtime permission checks. Frontend package references are optional and must not be treated as Runtime service dependencies. Package authenticity/signature verification and update transaction policy require a separate specification.
 
 ## 13. Build system and feature selection
 
@@ -748,7 +748,7 @@ Add optional QuickJS only for concrete Runtime-managed script workloads. Port Co
 - HyperFile and other applications/frontends remain consumers, not Runtime dependencies.
 - Do not migrate user data as part of Runtime introduction.
 - Do not couple Runtime APIs or service contracts to any frontend's UI/navigation architecture.
-- Do not bundle each application's business native library into the MiniApp when that capability belongs in a Runtime service.
+- Do not bundle an application's business native libraries into its frontend package when that capability belongs in a Runtime service.
 - Do not load untrusted application modules into the Daemon process.
 - No arbitrary shell execution API.
 - No unbounded queues or detached thread-per-request behavior.
