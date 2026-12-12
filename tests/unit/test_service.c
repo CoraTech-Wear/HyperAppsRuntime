@@ -8,6 +8,7 @@ typedef struct test_state {
   unsigned starts;
   unsigned stops;
   unsigned calls;
+  int fail_stop;
 } test_state_t;
 
 static ha_status_t start_service(void *context, void **out_instance) {
@@ -19,6 +20,7 @@ static ha_status_t start_service(void *context, void **out_instance) {
 static ha_status_t stop_service(void *context, void *instance) {
   test_state_t *state = (test_state_t *)context;
   assert(instance == state);
+  if (state->fail_stop != 0) return HA_ERR_IO;
   state->stops++;
   return HA_OK;
 }
@@ -44,7 +46,7 @@ int main(void) {
   ha_service_manager_t manager;
   ha_service_entry_t entries[2];
   ha_service_descriptor_t descriptor;
-  test_state_t state = {0u, 0u, 0u};
+  test_state_t state = {0u, 0u, 0u, 0};
   ha_service_ref_t first;
   ha_service_ref_t second;
   char response[64];
@@ -78,10 +80,14 @@ int main(void) {
   assert(ha_service_unregister(&manager, "filesystem") == HA_ERR_BUSY);
   assert(ha_service_release(&manager, second, 1200u) == HA_OK);
   assert(ha_service_collect_idle(&manager, 1299u, &stopped) == HA_OK && stopped == 0u);
-  assert(ha_service_collect_idle(&manager, 1300u, &stopped) == HA_OK && stopped == 1u);
+  state.fail_stop = 1;
+  assert(ha_service_collect_idle(&manager, 1300u, &stopped) == HA_ERR_IO && stopped == 0u);
+  state.fail_stop = 0;
+  assert(ha_service_collect_idle(&manager, 1399u, &stopped) == HA_OK && stopped == 0u);
+  assert(ha_service_collect_idle(&manager, 1400u, &stopped) == HA_OK && stopped == 1u);
   assert(state.stops == 1u);
   assert(ha_service_unregister(&manager, "filesystem") == HA_OK);
-  assert(ha_service_release(&manager, first, 1400u) == HA_ERR_NOT_FOUND);
+  assert(ha_service_release(&manager, first, 1500u) == HA_ERR_NOT_FOUND);
   puts("Runtime service manager tests passed");
   return 0;
 }
