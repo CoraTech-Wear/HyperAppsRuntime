@@ -23,9 +23,12 @@ typedef struct haip_unix_server {
   char path[HAIP_UNIX_PATH_MAX + 1u];
 } haip_unix_server_t;
 
+/* Initialize before first use; safe to call again after close. */
+HA_API void haip_unix_server_init(haip_unix_server_t *server);
+
 /*
  * Create, bind, chmod and listen on path. Existing filesystem entries are
- * never removed or replaced. mode is restricted by the process umask.
+ * never removed or replaced. mode is applied with chmod after bind.
  */
 HA_API ha_status_t haip_unix_server_open(haip_unix_server_t *server,
                                          const char *path,
