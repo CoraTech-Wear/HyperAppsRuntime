@@ -30,6 +30,7 @@ if(HA_ENABLE_UNIX_SOCKET)
   list(APPEND HA_CORE_SOURCES
     src/platform/linux/haip_unix.c
     src/platform/linux/haip_unix_server.c
+    src/platform/linux/haip_connection_manager.c
   )
 endif()
 
