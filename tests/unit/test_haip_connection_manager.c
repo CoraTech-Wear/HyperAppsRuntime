@@ -132,6 +132,7 @@ int main(void) {
   (void)strncpy(message.app_id, "test.app", HAIP_APP_ID_MAX);
   send_message(client_fd, &message);
   assert(haip_connection_manager_poll_once(&manager, 1000) == HA_OK);
+  assert(haip_connection_manager_poll_once(&manager, 1000) == HA_OK);
   received = receive_message(client_fd);
   assert(received.type == HAIP_MSG_WELCOME);
   assert(received.session_id == UINT64_C(0x12345678));
