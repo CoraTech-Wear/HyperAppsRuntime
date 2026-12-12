@@ -44,16 +44,19 @@ Implemented:
 
 Not implemented yet:
 - Unix socket creation, connect/listen/accept lifecycle, event-loop integration, and reconnect loop.
-- HAIP JSON envelope serializer/parser and authentication handshake.
+- HAIP JSON envelope codec for version/type, request/session IDs, app/service/method fields, and a borrowed JSON data value.
+- Bounded JSON syntax/depth validation and UTF-8 validation in the envelope codec.
 - App identity credential provisioning and permission enforcement.
 - Event subscriptions, service discovery, streaming/file data channels, and inter-app broker.
 - MiniApp or LVGL adapters.
 
 These are intentionally separate layers. The SDK must remain usable without linking any frontend or OS transport library.
 
-## Linux Unix Domain Socket adapter (initial)
+## HAIP JSON envelope v0.1 (initial codec)
 
-The optional `HA_ENABLE_UNIX_SOCKET` build adds `hyperapps/haip_unix.h` and the Linux-only implementation. It provides caller-owned, allocation-free frame state for nonblocking stream sockets:
+The portable `hyperapps/haip_message.h` codec is independent of sockets and frontends. The envelope is a JSON object with required `v` (currently `1`) and `type` fields, plus optional `id`, `session`, `app`, `service`, `method`, and `data`. Supported types are `hello`, `welcome`, `request`, `response`, `cancel`, `event`, `error`, `ping`, and `pong`. Request-like messages use non-zero request IDs; `hello` requires an app ID claim and `welcome` requires a non-zero session ID. The app ID is only a claim, not proof of identity: the Daemon must bind it to trusted Unix peer credentials and installed-app policy before granting access. The codec rejects unknown/duplicate envelope fields, unsupported versions, invalid UTF-8, malformed JSON, and nesting beyond `HAIP_JSON_MAX_DEPTH`. `data` is a borrowed raw JSON value; large binary data must use a separate channel.
+
+## Linux Unix Domain Socket adapter (initial)
 
 - `haip_unix_set_nonblocking()` preserves existing descriptor flags.
 - `haip_unix_tx_init()` + `haip_unix_tx_flush()` retain partial-write progress; the payload remains borrowed until the send completes.
@@ -62,7 +65,7 @@ The optional `HA_ENABLE_UNIX_SOCKET` build adds `hyperapps/haip_unix.h` and the 
 
 The adapter does not create or own sockets, poll descriptors, spawn threads, allocate buffers, parse JSON, or authenticate peers. The host must integrate it into its event loop, preserve transmit payload lifetime, and marshal decoded messages to the Client SDK owner thread. Production daemon/client connection management and peer authentication remain separate work.
 
-Build and run the Linux transport test with:
+Build and run the Linux transport and portable envelope tests with:
 
 ```sh
 cmake -S . -B build -DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_TESTS=ON
