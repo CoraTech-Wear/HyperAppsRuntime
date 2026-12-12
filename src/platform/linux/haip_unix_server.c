@@ -35,15 +35,14 @@ static int haip_unix_server_path_matches(const haip_unix_server_t *server) {
 
 ha_status_t haip_unix_server_open(haip_unix_server_t *server,
                                   const char *path,
-                                  int backlog,
-                                  uint32_t mode) {
+                                  int backlog) {
   struct sockaddr_un address;
   struct stat info;
   size_t path_length;
   int fd;
   int flags;
 
-  if (server == NULL || path == NULL || backlog <= 0 || mode > 0777u) {
+  if (server == NULL || path == NULL || backlog <= 0) {
     return HA_ERR_INVALID_ARGUMENT;
   }
   path_length = strlen(path);
@@ -83,7 +82,7 @@ ha_status_t haip_unix_server_open(haip_unix_server_t *server,
   server->socket_device = (uint64_t)info.st_dev;
   server->socket_inode = (uint64_t)info.st_ino;
 
-  if (chmod(path, (mode_t)mode) < 0 || listen(fd, backlog) < 0) {
+  if (listen(fd, backlog) < 0) {
     (void)haip_unix_server_close(server);
     return HA_ERR_IO;
   }
