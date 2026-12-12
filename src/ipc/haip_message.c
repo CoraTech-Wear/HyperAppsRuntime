@@ -14,6 +14,31 @@ static void skip_ws(json_cursor_t *c) {
          c->s[c->p] == '\r' || c->s[c->p] == '\t')) c->p++;
 }
 
+static int valid_utf8(const unsigned char *s, size_t n) {
+  size_t i=0u;
+  while(i<n) {
+    unsigned char a=s[i++];
+    if(a<0x80u) continue;
+    if(a>=0xc2u && a<=0xdfu) {
+      if(i>=n || (s[i]&0xc0u)!=0x80u) return 0;
+      i++;
+    } else if(a>=0xe0u && a<=0xefu) {
+      unsigned char b,d;
+      if(n-i<2u) return 0;
+      b=s[i++]; d=s[i++];
+      if((b&0xc0u)!=0x80u || (d&0xc0u)!=0x80u) return 0;
+      if((a==0xe0u && b<0xa0u) || (a==0xedu && b>=0xa0u)) return 0;
+    } else if(a>=0xf0u && a<=0xf4u) {
+      unsigned char b,d,e;
+      if(n-i<3u) return 0;
+      b=s[i++]; d=s[i++]; e=s[i++];
+      if((b&0xc0u)!=0x80u || (d&0xc0u)!=0x80u || (e&0xc0u)!=0x80u) return 0;
+      if((a==0xf0u && b<0x90u) || (a==0xf4u && b>=0x90u)) return 0;
+    } else return 0;
+  }
+  return 1;
+}
+
 static int hex_digit(char ch) {
   if (ch >= '0' && ch <= '9') return ch - '0';
   if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
@@ -218,6 +243,7 @@ static ha_status_t validate_message(const haip_message_t *m) {
   if((m->type==HAIP_MSG_REQUEST||m->type==HAIP_MSG_EVENT) &&
      (!safe_identifier(m->service_id,HAIP_SERVICE_ID_MAX)||!safe_identifier(m->method,HAIP_METHOD_MAX)))return HA_ERR_INVALID_ARGUMENT;
   if((m->type==HAIP_MSG_REQUEST||m->type==HAIP_MSG_RESPONSE||m->type==HAIP_MSG_CANCEL||m->type==HAIP_MSG_ERROR) && m->request_id==0u)return HA_ERR_INVALID_ARGUMENT;
+  if(m->type==HAIP_MSG_WELCOME && m->session_id==0u)return HA_ERR_INVALID_ARGUMENT;
   if(m->data_json_size>0u && m->data_json==NULL)return HA_ERR_INVALID_ARGUMENT;
   return HA_OK;
 }
@@ -252,6 +278,7 @@ ha_status_t haip_message_decode(const char *json,size_t size,haip_message_t *out
   json_cursor_t c;
   unsigned seen=0u;
   if(json==NULL||out==NULL||size==0u)return HA_ERR_INVALID_ARGUMENT;
+  if(!valid_utf8((const unsigned char *)json,size))return HA_ERR_INVALID_ARGUMENT;
   memset(out,0,sizeof(*out)); c.s=json;c.n=size;c.p=0u;c.depth=0u;
   skip_ws(&c); if(c.p>=c.n||c.s[c.p++]!='{')return HA_ERR_INVALID_ARGUMENT;
   skip_ws(&c);
