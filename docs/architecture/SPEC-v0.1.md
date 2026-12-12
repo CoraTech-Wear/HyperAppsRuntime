@@ -57,61 +57,61 @@ A Host Application does not need to load a second JavaScript engine.
 ### 1.4 Non-goals for v0.1
 
 - Replacing MiniApp, Vue, or its UI lifecycle.
-- Requiring a JavaScript engine to build or run the Core.
+- Requiring a JavaScript engine to build or run the Core or Daemon.
 - Providing a browser or DOM implementation.
-- Requiring a daemon on embedded deployments.
-- Claiming process-level security isolation on systems without an MMU.
+- Loading every application business module into the Daemon process.
 - Supporting large binary payloads inside JSON IPC messages.
+- Allowing applications to bypass Runtime identity, service discovery, or permission checks.
+- Exposing unrestricted shell execution as a generic Runtime API.
 - Maintaining a permanent Falcon API compatibility layer.
-- Defining a complete application store, package marketplace, or GUI manager.
+- Defining a public application marketplace or GUI manager.
 - Requiring Bremm or HyperFile as a dependency.
-
----
 
 ## 2. Architecture overview
 
-The architecture is divided into five layers:
+The architecture is divided into six logical layers:
 
-1. **Host Layer** — MiniApp, native executable, or daemon host.
-2. **Runtime Core** — lifecycle, capability registry, scheduler interfaces, memory accounting, application state, and service dispatch.
-3. **Service Modules** — filesystem, network, logging, timers, storage, and other optional capabilities.
-4. **Execution Backends** — optional JavaScript engine adapters and native application adapters.
-5. **Platform Adapter** — Linux/Buildroot, Vela, or another OS/RTOS implementation.
+1. **MiniApp Host Layer** — owns UI, Vue/page lifecycle, navigation, and its JavaScript context.
+2. **Runtime Client Bridge** — thin native transport adapter inside MiniApp; authenticates the local session and marshals callbacks to the host-owned JS thread.
+3. **Runtime Daemon / Manager** — owns app registration, package metadata, service discovery, permissions, IPC routing, service lifecycle, and managed-process supervision.
+4. **Runtime Core** — C11 lifecycle, allocator, bounded scheduler interfaces, service registry contracts, and resource accounting.
+5. **Service and Business Process Layer** — shared system services and per-app business services, normally isolated in separate processes.
+6. **Platform Adapter** — Linux/Buildroot, Vela, or another OS/RTOS implementation.
 
-The Core must not include POSIX headers or call OS-specific APIs directly. OS operations must pass through Platform Adapter interfaces.
+The Core must not include POSIX headers or call OS-specific APIs directly. OS operations must pass through Platform Adapter interfaces. Daemon/Host code may use platform facilities through those adapters.
 
 ### 2.1 Runtime modes
 
-**Embedded mode**
-- Runtime Core executes in the host process.
-- No IPC transport or daemon is started.
-- Calls use in-process interfaces and bounded queues where asynchronous dispatch is needed.
-- This is the default mode for the first MiniApp integration.
-- Multiple embedded application contexts are logically isolated only; they are not security boundaries.
+**Daemon mode (primary on X5)**
+- A single manager Daemon starts at system boot and owns the Runtime control plane.
+- MiniApps and managed services connect through HAIP over Unix Domain Sockets.
+- The Daemon registers installed applications, resolves service dependencies, authorizes calls, starts/stops services, and supervises managed processes.
+- Shared system services may execute in the Daemon only when their trust, fault, and resource profile permits it.
+- Application business services default to separate managed processes.
+- Large data uses a dedicated data channel or file-handle operation, not JSON payloads.
 
-**Daemon mode**
-- A manager daemon owns system-wide application/service management.
-- External applications connect through the Runtime IPC protocol (HAIP).
-- The daemon may supervise managed child processes on platforms that support process creation.
-- The daemon is optional and is not required for Embedded mode.
+**Embedded mode (compatibility / test mode)**
+- Runtime Core executes in the host process without a Daemon or IPC.
+- It is useful for unit tests, development, and targets without process support.
+- Embedded contexts are logical isolation only and are not security boundaries.
+- Embedded mode must not silently start a Daemon.
 
-**Hybrid deployment**
-
-A system may run the manager daemon for system services while selected hosts embed a local Runtime Core. The deployment must avoid duplicating heavyweight services unnecessarily. A service registry/capability negotiation step determines whether a capability is local or provided by the daemon.
+**Hybrid platform deployment**
+- A platform may combine a Daemon with selected in-process system modules and separate business-service processes.
+- On Vela or other systems without MMU/process support, capability reporting must accurately state that separate-process isolation is unavailable; static modules or cooperative service contexts may be used without claiming security isolation.
 
 ### 2.2 Process management model
 
-The process model is hybrid:
+The business isolation model is **hybrid**:
 
-- **Managed Process:** created and supervised by the daemon host using platform process facilities.
-- **External Process:** an already-running process that connects to the runtime.
-- **Embedded Application:** an application context hosted inside an existing process.
+- **Daemon-resident system module:** trusted, lightweight, broadly shared primitives whose failure and memory profile are acceptable inside the manager.
+- **Managed business service:** application-specific or complex native business logic, launched as a separate process by the Daemon by default.
+- **External client:** MiniApp or another already-running process that connects to the Daemon.
+- **Embedded context:** compatibility/test execution inside an existing process; never treated as a security boundary.
 
-The Runtime Core may track application states and identities, but OS process creation, termination, and supervision belong to the Host/Platform layer.
+The Daemon Host owns process creation, termination, restart policy, health checks, and child reaping. The portable Core defines lifecycle and service contracts but does not call fork/exec or own OS process supervision.
 
-On systems without process isolation or an MMU, the runtime must report the actual capability profile and must not describe logical contexts as secure process isolation.
-
----
+A service may be placed in-process only through an explicit trusted placement policy. Application packages cannot self-declare that they are trusted to run inside the Daemon. On platforms without process isolation or an MMU, the Runtime must report the actual capability profile and must not describe logical contexts as secure process isolation.
 
 ## 3. Runtime Core
 
@@ -330,20 +330,27 @@ Applications and services may declare memory and task budgets. The runtime shoul
 
 The following are default policy choices, not measured guarantees:
 
-| Feature | Default |
+| Feature | X5 Daemon deployment default |
 |---|---|
-| JS Engine | Disabled / not loaded |
-| Worker Pool | Disabled; initialize on demand |
-| Embedded IPC | Disabled; direct in-process dispatch |
-| Native Modules | Static preferred |
-| Allocator | Platform system allocator |
+| Runtime Daemon | Enabled; one manager instance |
+| MiniApp IPC | Enabled; persistent Unix Domain Socket session |
+| IPC encoding | Bounded JSON control messages |
+| Bulk data | File handles / chunked data channel; shared memory optional later |
+| JS Engine | Disabled / not loaded by Runtime |
+| Worker Pool | Disabled until workload requires it; bounded when enabled |
+| System modules | Static or dynamic, loaded on demand |
+| Business services | Separate managed process by default |
+| Module sharing | Shared service instance, not per-app library loading |
+| Service lifecycle | On-demand start; idle reclamation |
+| Allocator | Platform system allocator initially |
 | Memory Pool | Optional |
 | Log level | Warning |
 | Task queues | Bounded |
 | Network concurrency | Configurable and bounded |
-| Daemon / Process Manager | Disabled in minimal Embedded build |
 
-A preliminary planning target of **256 KiB resident memory for the minimal Embedded Core** may be used for early measurement. This is not a verified result or hard ABI limit. It excludes the host process, JS engine, optional modules, application data, and platform libraries. It must be validated on the ARMv7 target before being treated as an engineering target.
+Embedded builds remain available with Daemon, IPC, process manager, and optional services disabled. The previous preliminary 256 KiB minimal Embedded Core target remains a measurement target only; it is not a Daemon resident-memory budget or a verified result. Daemon, IPC, service processes, and modules must be measured separately on ARMv7.
+
+### 7.5 No hidden runtime
 
 ### 7.5 No hidden runtime
 
@@ -351,39 +358,50 @@ A simple API call must not silently start a daemon, create a large worker pool, 
 
 ---
 
-## 8. Native module system
+## 8. Native module and service system
 
-The runtime supports static and dynamic native modules.
+The Runtime distinguishes a module (an implementation/package unit) from a service (a discoverable, permission-checked runtime endpoint). Applications share services, not arbitrary in-process pointers or library globals.
 
-### 8.1 Module classes
+### 8.1 Module placement classes
 
-- **System Module:** provides a Runtime service such as filesystem, network, or logging.
-- **Application Extension:** provides application-specific native functions or capabilities.
+- **Daemon system module:** trusted module loaded into the Daemon for small, stable, widely shared capabilities.
+- **Managed service package:** native business binary launched as an independent process and exposed through a service contract.
+- **Static platform module:** compiled into constrained targets where dynamic loading is unavailable or undesirable.
+- **Application-private module:** package-private implementation used only by its owning managed service; it is not automatically shared with other applications.
 
-### 8.2 Loading policy
+### 8.2 Service-based sharing
+
+- The default sharing unit is a service instance, not a shared library mapping.
+- The Service Manager maintains service identity, version, state, dependency references, active clients, and idle timestamps.
+- Multiple authorized applications may connect to the same service instance.
+- Service APIs are versioned and independent of implementation language.
+- A service may internally use shared libraries, but clients never receive raw pointers or depend on its internal ABI.
+- A service must declare whether it is singleton, per-app, or multi-instance. Shared system services are normally singleton; app-specific business services are normally one instance per installed app unless the manifest explicitly permits a different scope.
+
+### 8.3 Loading and placement policy
 
 - Static registration is preferred for constrained systems and Vela targets.
 - Dynamic loading is optional and depends on Platform Adapter capabilities.
-- Modules load on demand.
-- A module declares its ABI version, dependencies, capabilities, memory requirements, and lifecycle callbacks.
-- The runtime validates compatibility before activation.
+- Modules and services start on demand.
+- Business services default to separate managed processes on X5.
+- Daemon-resident placement requires an explicit Runtime trust policy and must not be selected solely by an untrusted package manifest.
+- Dependencies are resolved and version-checked before activation.
+- Unload/stop must wait for active calls, references, and in-flight tasks to quiesce.
 
-### 8.3 Descriptor requirements
+### 8.4 Descriptor requirements
 
-The module descriptor must include:
-- Descriptor structure size.
-- Module ABI major/minor.
-- Module name and version.
-- Entry point/export contract.
-- Dependency list.
+A module/service descriptor must include:
+- Descriptor structure size and ABI major/minor.
+- Stable module/service ID, version, and provided API version.
+- Entry point or executable/package reference.
+- Dependency list and version constraints.
 - Required and provided capabilities.
-- Initialization and shutdown callbacks.
-- Optional memory/resource requirements.
-- Unload policy.
+- Placement preference and whether process isolation is required.
+- Startup policy and idle timeout policy.
+- Memory/task/resource requirements.
+- Initialization, health, shutdown, and failure behavior.
 
-Module unload must account for active calls and references. A module must not be unloaded while code or data owned by it is still in use. The implementation should use reference counting or an equivalent quiescence mechanism.
-
----
+The Service Manager owns service reference tracking. A service must not be stopped while it has active requests, dependent services, pinned handles, or declared background work.
 
 ## 9. Platform Adapter
 
