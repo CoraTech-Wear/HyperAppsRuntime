@@ -18,6 +18,7 @@ int main(void) {
   struct sockaddr_un address;
   char path[HAIP_UNIX_PATH_MAX + 1u];
   char occupied_path[HAIP_UNIX_PATH_MAX + 1u];
+  char replacement_path[HAIP_UNIX_PATH_MAX + 1u];
   int client_fd;
   int accepted_fd;
   int flags;
@@ -25,6 +26,7 @@ int main(void) {
 
   (void)snprintf(path, sizeof(path), "/tmp/ha-runtime-%ld.sock", (long)getpid());
   (void)snprintf(occupied_path, sizeof(occupied_path), "/tmp/ha-runtime-%ld.lock", (long)getpid());
+  (void)snprintf(replacement_path, sizeof(replacement_path), "/tmp/ha-runtime-%ld.replace", (long)getpid());
 
   file_fd = open(occupied_path, O_CREAT | O_EXCL | O_WRONLY, 0600);
   assert(file_fd >= 0);
@@ -61,6 +63,16 @@ int main(void) {
   assert(haip_unix_server_close(&server) == HA_OK);
   assert(access(path, F_OK) != 0);
   assert(server.fd == -1);
+
+  haip_unix_server_init(&server);
+  assert(haip_unix_server_open(&server, replacement_path, 4) == HA_OK);
+  assert(unlink(replacement_path) == 0);
+  file_fd = open(replacement_path, O_CREAT | O_EXCL | O_WRONLY, 0600);
+  assert(file_fd >= 0);
+  assert(close(file_fd) == 0);
+  assert(haip_unix_server_close(&server) == HA_OK);
+  assert(access(replacement_path, F_OK) == 0);
+  assert(unlink(replacement_path) == 0);
 
   puts("HAIP Unix server tests passed");
   return 0;
