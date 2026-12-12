@@ -25,12 +25,14 @@ Embedded mode remains available for tests, development, and constrained targets;
 - HAIP v0.1 four-byte big-endian length-prefix framing helpers.
 - Portable HAIP JSON envelope codec with bounded JSON/depth and UTF-8 validation.
 - Host-supplied trusted-peer session gate with session-ID enforcement.
-- Optional Linux nonblocking Unix Domain Socket stream primitives with incremental partial-frame send/receive and SO_PEERCRED PID/UID/GID retrieval; enabled with `-DHA_ENABLE_UNIX_SOCKET=ON`.
+- Optional Linux nonblocking Unix Domain Socket stream primitives with incremental partial-frame send/receive and SO_PEERCRED PID/UID/GID retrieval.
+- Optional Unix listener lifecycle API: bind/listen without replacing existing paths, accept nonblocking close-on-exec clients, and inode-checked cleanup; enabled with `-DHA_ENABLE_UNIX_SOCKET=ON`.
+- Listener tests cover occupied-path preservation, accept flags, peer credentials, normal cleanup, and replacement-path preservation.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The Daemon, socket lifecycle/event-loop integration, OS peer-credential binding, secure session-ID generation, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The current Client SDK remains transport-injected; the optional Linux adapter supplies low-level frame I/O but does not create/connect sockets or integrate an event loop. See the GitHub issues for executable milestones.
+The full Daemon, client connect/reconnect lifecycle, multi-client event-loop integration, OS peer-credential-to-installed-app binding, secure session-ID generation, HAIP request dispatch, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The optional Linux listener and frame-I/O helpers are transport building blocks, not a running Daemon. Before opening the listener, the Daemon must set a restrictive process umask and use a private runtime directory. See the GitHub issues for executable milestones.
 
 ## Build
 
