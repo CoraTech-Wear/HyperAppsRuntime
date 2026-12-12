@@ -14,7 +14,11 @@ option(HA_ENABLE_WORKER_POOL "Enable worker pool" OFF)
 option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
 option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
 
-set(HA_CORE_SOURCES\n  src/core/runtime.c\n  src/client/client.c\n  src/ipc/haip.c\n)
+set(HA_CORE_SOURCES
+  src/core/runtime.c
+  src/client/client.c
+  src/ipc/haip.c
+)
 if(HA_BUILD_SHARED)
   add_library(hyperapps_runtime SHARED ${HA_CORE_SOURCES})
   target_compile_definitions(hyperapps_runtime PRIVATE HA_BUILD_SHARED hyperapps_runtime_EXPORTS)
