@@ -16,25 +16,26 @@ The runtime provides a stable C ABI for lifecycle management, task scheduling, r
 
 ### 1.1 Primary integration model
 
-On the Youdao Dictionary Pen, HyperAppsRuntime uses a **Daemon-first, service-oriented deployment**. The existing MiniApp runtime remains the UI host:
+On the Youdao Dictionary Pen, HyperAppsRuntime uses a **Daemon-first, frontend-independent, service-oriented deployment**. A frontend is a replaceable presentation client, not a Runtime dependency:
 
-- MiniApp continues to render UI and own Vue/page lifecycle, navigation, and its JavaScript context.
-- Each installed MiniApp may register with HyperAppsRuntime and obtain a Runtime-managed application identity and IPC session.
-- MiniApp contains only a thin Native IPC Bridge; it does not bundle each business service's native libraries.
+- The current Youdao MiniApp frontend owns its UI rendering, Vue/page lifecycle, navigation, and JavaScript context.
+- A future LVGL frontend may own native UI rendering and input/event lifecycle without changing Runtime Core, Daemon, service APIs, packages, or HAIP.
+- Any installed frontend application may register with HyperAppsRuntime and obtain a Runtime-managed application identity and IPC session through a host-specific adapter.
+- Frontend packages contain only a thin Runtime Client Adapter; they do not bundle each business service's native libraries.
 - Application-specific native business binaries are installed into Runtime-managed package locations and launched on demand as managed services.
-- MiniApp requests only the data needed by the UI. Business processing, file operations, network work, and long-running tasks execute in Runtime services.
+- Frontends request only the data needed to render UI. Business processing, file operations, network work, and long-running tasks execute in Runtime services.
 - Multiple applications may consume one shared service instance. Runtime performs service discovery, authorization, lifecycle management, and request routing.
-- Application-to-application communication is exposed through Runtime-mediated RPC/events and authorized data channels.
+- Application-to-application communication is exposed through Runtime-mediated RPC/events and authorized data channels, independent of the frontend technology.
 
-Daemon mode is the default deployment on X5. Embedded mode remains a supported compatibility, test, and constrained-platform option, not the primary X5 integration path. MiniApp UI code and page lifecycle are not moved into Runtime.
+Daemon mode is the default deployment on X5. Embedded mode remains a supported compatibility, test, and constrained-platform option, not the primary X5 integration path. No frontend UI code, rendering framework, navigation, or presentation lifecycle is moved into Runtime.
 
-The runtime does not replace MiniApp's UI framework and does not attempt to render MiniApp pages.
+The Runtime does not require, embed, or render MiniApp, Vue, LVGL, or any other frontend framework.
 
 ### 1.2 Application classes
 
 1. **Native Application** — a native C/C++ program using the Runtime C ABI.
 2. **Script Application** — an application using an optional scripting backend supplied by the runtime.
-3. **Host Application** — an external host, such as Youdao MiniApp, that owns its own UI and script engine and calls Runtime services through a bridge.
+3. **Frontend Host Application** — an external presentation host (for example, Youdao MiniApp today or LVGL in a future native UI build) that owns its own rendering/input lifecycle and calls Runtime services through a host-specific adapter.
 
 A Host Application does not need to load a second JavaScript engine.
 
@@ -47,7 +48,7 @@ A Host Application does not need to load a second JavaScript engine.
 - Service-based sharing: multiple apps reuse one authorized service instance rather than loading duplicate business modules.
 - On-demand service startup and idle-time reclamation.
 - Hybrid event-loop and optional bounded worker scheduling.
-- Optional JavaScript engine integration; MiniApp's engine remains host-owned.
+- Optional JavaScript engine integration; any frontend's scripting engine remains host-owned and is not required by Runtime.
 - Static and dynamic native modules, with explicit process-vs-in-process placement.
 - Versioned, documented C ABI and versioned HAIP protocol.
 - JSON for bounded control messages; separate data channels for bulk payloads.
@@ -56,7 +57,7 @@ A Host Application does not need to load a second JavaScript engine.
 
 ### 1.4 Non-goals for v0.1
 
-- Replacing MiniApp, Vue, or its UI lifecycle.
+- Mandating or embedding any particular frontend framework (MiniApp, Vue, LVGL, or otherwise).
 - Requiring a JavaScript engine to build or run the Core or Daemon.
 - Providing a browser or DOM implementation.
 - Loading every application business module into the Daemon process.
@@ -71,8 +72,8 @@ A Host Application does not need to load a second JavaScript engine.
 
 The architecture is divided into six logical layers:
 
-1. **MiniApp Host Layer** — owns UI, Vue/page lifecycle, navigation, and its JavaScript context.
-2. **Runtime Client Bridge** — thin native transport adapter inside MiniApp; authenticates the local session and marshals callbacks to the host-owned JS thread.
+1. **Frontend Host Layer** — owns presentation, rendering, input, navigation, and frontend-specific lifecycle (for example MiniApp/Vue or LVGL).
+2. **Runtime Client Adapter** — thin frontend-specific transport adapter; authenticates the local session and dispatches completions onto the frontend's permitted owner thread/event loop.
 3. **Runtime Daemon / Manager** — owns app registration, package metadata, service discovery, permissions, IPC routing, service lifecycle, and managed-process supervision.
 4. **Runtime Core** — C11 lifecycle, allocator, bounded scheduler interfaces, service registry contracts, and resource accounting.
 5. **Service and Business Process Layer** — shared system services and per-app business services, normally isolated in separate processes.
@@ -84,7 +85,7 @@ The Core must not include POSIX headers or call OS-specific APIs directly. OS op
 
 **Daemon mode (primary on X5)**
 - A single manager Daemon starts at system boot and owns the Runtime control plane.
-- MiniApps and managed services connect through HAIP over Unix Domain Sockets.
+- Frontend clients and managed services connect through HAIP over Unix Domain Sockets.
 - The Daemon registers installed applications, resolves service dependencies, authorizes calls, starts/stops services, and supervises managed processes.
 - Shared system services may execute in the Daemon only when their trust, fault, and resource profile permits it.
 - Application business services default to separate managed processes.
@@ -106,7 +107,7 @@ The business isolation model is **hybrid**:
 
 - **Daemon-resident system module:** trusted, lightweight, broadly shared primitives whose failure and memory profile are acceptable inside the manager.
 - **Managed business service:** application-specific or complex native business logic, launched as a separate process by the Daemon by default.
-- **External client:** MiniApp or another already-running process that connects to the Daemon.
+- **External client:** any frontend host or already-running process that connects to the Daemon.
 - **Embedded context:** compatibility/test execution inside an existing process; never treated as a security boundary.
 
 The Daemon Host owns process creation, termination, restart policy, health checks, and child reaping. The portable Core defines lifecycle and service contracts but does not call fork/exec or own OS process supervision.
@@ -231,17 +232,26 @@ JavaScript is an optional execution capability, not a Runtime Core dependency.
 - The JS backend is not loaded unless explicitly enabled and requested.
 - Build configurations targeting constrained RTOS devices may omit JS support entirely.
 
-### 5.2 MiniApp relationship
+### 5.2 Frontend relationship and adapter contract
 
-The MiniApp UI JavaScript engine remains owned by MiniApp. Runtime must not create a second engine merely to serve MiniApp requests.
+The frontend owns its rendering framework, input processing, presentation state, and any scripting engine. Runtime must not create or require a frontend engine merely to serve requests.
 
-MiniApp calls native Runtime APIs through a bridge. The bridge converts arguments and results at the native boundary and dispatches work to the appropriate Runtime service.
+A frontend-specific Runtime Client Adapter translates host calls into HAIP requests and translates responses/events into the frontend's native data and callback model. The adapter is replaceable: the MiniApp adapter is the first X5 implementation; a future LVGL adapter is a separate implementation of the same host-neutral contract.
 
-The MiniApp JS context and an optional Runtime JS context are independent:
-- Never access one engine's context from another engine's thread.
-- Never pass engine-owned object pointers across the bridge.
+The adapter contract must provide:
+- Connect/disconnect and authenticated app-session lifecycle.
+- Service discovery and versioned RPC invocation.
+- Async completion/event dispatch onto the frontend owner thread or event loop.
+- Explicit buffer ownership and opaque Runtime handle management.
+- Reconnect, timeout, cancellation, and Daemon-unavailable behavior.
+
+Frontend-specific rules:
+- Never access a frontend or JS context from a Runtime worker thread.
+- Never pass engine-owned or UI-owned object pointers across IPC.
 - Use copied/owned native data or explicitly managed opaque handles.
-- Async completion must be marshalled back to the originating host's permitted callback/context thread.
+- Async completion must be marshalled back to the originating frontend's permitted callback/event thread.
+
+The Runtime Core and HAIP protocol must not include MiniApp, Falcon, QuickJS, Vue, or LVGL headers or types.
 
 ### 5.3 Engine thread ownership
 
@@ -333,7 +343,7 @@ The following are default policy choices, not measured guarantees:
 | Feature | X5 Daemon deployment default |
 |---|---|
 | Runtime Daemon | Enabled; one manager instance |
-| MiniApp IPC | Enabled; persistent Unix Domain Socket session |
+| Frontend client IPC | Enabled; persistent Unix Domain Socket session |
 | IPC encoding | Bounded JSON control messages |
 | Bulk data | File handles / chunked data channel; shared memory optional later |
 | JS Engine | Disabled / not loaded by Runtime |
@@ -452,7 +462,7 @@ The Core itself remains independent of these APIs.
 
 ## 10. HyperApps IPC Protocol (HAIP)
 
-HAIP is the default communication mechanism between MiniApps, the Runtime Daemon, and managed services on X5. Embedded mode uses direct in-process calls and does not serialize through IPC.
+HAIP is the default communication mechanism between frontend clients, the Runtime Daemon, and managed services on X5. MiniApp and a future LVGL frontend are clients of the same host-neutral protocol. Embedded mode uses direct in-process calls and does not serialize through IPC.
 
 ### 10.1 v0.1 encoding
 
@@ -537,7 +547,7 @@ Filesystem, network, storage, logging, application services, and other native op
 
 ### 11.1 Service invocation model
 
-A MiniApp invokes a service using its stable service ID and API version. The Runtime resolves or starts the service, checks the caller's permissions, forwards a bounded request, and returns only the data required by the UI. Service implementation details and native pointers never cross IPC.
+A frontend client invokes a service using its stable service ID and API version. The Runtime resolves or starts the service, checks the caller's permissions, forwards a bounded request, and returns only the data required by the UI. Service implementation details and native pointers never cross IPC.
 
 ### 11.2 Filesystem service
 
@@ -563,7 +573,7 @@ A future application package may use the .har extension. The package format is n
 
 An application manifest should describe:
 - Stable app ID, version, publisher/package identity, and required Runtime ABI.
-- MiniApp/UI package reference and optional Runtime business package reference.
+- Optional frontend package reference(s), independent of the Runtime business package reference.
 - Service declarations: stable service ID, API version, executable/module entry, instance scope, startup policy, idle timeout, and placement requirement.
 - Dependencies on shared Runtime services/modules with version constraints.
 - Required/provided capabilities and explicit permission requests.
@@ -628,7 +638,10 @@ Configuration rules:
     ├── platform/linux/
     ├── platform/vela/
     ├── hosts/daemon/
-    ├── clients/miniapp-bridge/
+    ├── clients/
+    │   ├── common/
+    │   ├── miniapp-bridge/
+    │   └── lvgl-adapter/ (future frontend; optional)
     ├── services/
     │   ├── filesystem/
     │   └── network/
@@ -718,9 +731,9 @@ Implement app registration, manifest validation, service discovery, dependency r
 
 Implement task service, root-scoped filesystem service, network service, file handles, chunked transfer, and later optional shared memory. Keep control JSON small. Runtime-internal copy/move operations must not route bulk data through MiniApp.
 
-### Phase 5 — MiniApp IPC Bridge
+### Phase 5 — Frontend Client Adapter
 
-Provide a thin bridge that connects MiniApp to the Daemon, registers the installed app identity, invokes services, and marshals async results to the host-owned JS thread. Preserve UI, Vue/page lifecycle, and existing JS-facing behavior during migration.
+Define a host-neutral client contract and implement the first MiniApp adapter for X5. The adapter connects to the Daemon, registers the installed app identity through a trusted mechanism, invokes services, and marshals async results to the MiniApp JS owner thread. Keep this adapter outside Core and service packages. A future LVGL adapter must implement the same contract and must not require changes to HAIP, Core, or business services.
 
 ### Phase 6 — HyperFile and other app migration
 
@@ -732,9 +745,9 @@ Add optional QuickJS only for concrete Runtime-managed script workloads. Port Co
 
 ### Migration constraints
 
-- HyperFile and other MiniApps remain consumers, not Runtime dependencies.
+- HyperFile and other applications/frontends remain consumers, not Runtime dependencies.
 - Do not migrate user data as part of Runtime introduction.
-- Do not change MiniApp UI/navigation architecture.
+- Do not couple Runtime APIs or service contracts to any frontend's UI/navigation architecture.
 - Do not bundle each application's business native library into the MiniApp when that capability belongs in a Runtime service.
 - Do not load untrusted application modules into the Daemon process.
 - No arbitrary shell execution API.
@@ -775,9 +788,9 @@ Issues below are the execution plan; repository issues track implementation stat
 16. Network service with shared connection infrastructure and per-app credential isolation.
 17. Service permission/capability enforcement.
 
-### M4 — MiniApp and inter-app integration
+### M4 — Frontend and inter-app integration
 
-18. MiniApp Native IPC Bridge and JS owner-thread completion.
+18. Host-neutral Runtime Client Adapter contract and MiniApp adapter (first X5 frontend); future LVGL adapter remains independently implementable.
 19. Service-based RPC and bounded event bus for app-to-app communication.
 20. HyperFile migration adapter and compatibility tests.
 21. EPUB as an optional HyperFile business service.
@@ -792,7 +805,7 @@ Issues below are the execution plan; repository issues track implementation stat
 
 ### Recommended execution order
 
-Do not start by moving all HyperFile native libraries. First prove the Daemon/HAIP path with a small service, then app registration and on-demand lifecycle, then shared filesystem/task services, then MiniApp Bridge. Keep the minimal C11 Core build green throughout. The first X5 demo should show a MiniApp connecting to the Daemon, requesting a service, and receiving a bounded response without loading that service's business library into the MiniApp process.
+Do not start by moving all HyperFile native libraries. First prove the Daemon/HAIP path with a small service, then app registration and on-demand lifecycle, then shared filesystem/task services, then the first frontend adapter (MiniApp on current X5). Keep the minimal C11 Core build green throughout. The first X5 demo should show a frontend client connecting to the Daemon, requesting a service, and receiving a bounded response without loading that service's business library into the frontend process. A future LVGL frontend must reuse the same Runtime services and HAIP contracts.
 
 ## 19. Open decisions for later revisions
 
