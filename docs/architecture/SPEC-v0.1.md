@@ -16,13 +16,17 @@ The runtime provides a stable C ABI for lifecycle management, task scheduling, r
 
 ### 1.1 Primary integration model
 
-On the current Youdao Dictionary Pen, the existing MiniApp runtime remains the UI host:
+On the Youdao Dictionary Pen, HyperAppsRuntime uses a **Daemon-first, service-oriented deployment**. The existing MiniApp runtime remains the UI host:
 
-- MiniApp continues to render the UI and own Vue/page lifecycle, navigation, and its JavaScript context.
-- HyperAppsRuntime supplies native capabilities such as filesystem operations, network operations, background tasks, and future native extensions.
-- MiniApp calls the runtime through a small Native Bridge / Runtime Bridge.
-- The first integration target is Embedded mode: Runtime Core is linked into or loaded by the host process. It does not require a separate daemon.
-- Services may move into a manager daemon in a later deployment without requiring the UI layer to be rewritten.
+- MiniApp continues to render UI and own Vue/page lifecycle, navigation, and its JavaScript context.
+- Each installed MiniApp may register with HyperAppsRuntime and obtain a Runtime-managed application identity and IPC session.
+- MiniApp contains only a thin Native IPC Bridge; it does not bundle each business service's native libraries.
+- Application-specific native business binaries are installed into Runtime-managed package locations and launched on demand as managed services.
+- MiniApp requests only the data needed by the UI. Business processing, file operations, network work, and long-running tasks execute in Runtime services.
+- Multiple applications may consume one shared service instance. Runtime performs service discovery, authorization, lifecycle management, and request routing.
+- Application-to-application communication is exposed through Runtime-mediated RPC/events and authorized data channels.
+
+Daemon mode is the default deployment on X5. Embedded mode remains a supported compatibility, test, and constrained-platform option, not the primary X5 integration path. MiniApp UI code and page lifecycle are not moved into Runtime.
 
 The runtime does not replace MiniApp's UI framework and does not attempt to render MiniApp pages.
 
@@ -36,15 +40,18 @@ A Host Application does not need to load a second JavaScript engine.
 
 ### 1.3 Goals
 
-- Small resident footprint and predictable resource use.
+- Small resident footprint and predictable resource use on ARMv7/Buildroot.
 - Portable C11 Core with OS-specific behavior isolated behind Platform Adapters.
-- Embedded and daemon deployments from a shared architecture.
-- Process isolation where the operating system supports it.
-- Hybrid event-loop and worker scheduling.
-- Optional JavaScript engine integration.
-- Static and dynamic native modules.
-- Versioned, documented C ABI.
-- Small, bounded IPC messages using JSON in v0.1.
+- Daemon-first deployment on X5, with Embedded compatibility mode.
+- Hybrid isolation: trusted lightweight system services may run in the Daemon; application business services default to separate managed processes.
+- Service-based sharing: multiple apps reuse one authorized service instance rather than loading duplicate business modules.
+- On-demand service startup and idle-time reclamation.
+- Hybrid event-loop and optional bounded worker scheduling.
+- Optional JavaScript engine integration; MiniApp's engine remains host-owned.
+- Static and dynamic native modules, with explicit process-vs-in-process placement.
+- Versioned, documented C ABI and versioned HAIP protocol.
+- JSON for bounded control messages; separate data channels for bulk payloads.
+- App installation/registration, service discovery, inter-app RPC/events, and capability permissions.
 - Build-time feature selection.
 
 ### 1.4 Non-goals for v0.1
