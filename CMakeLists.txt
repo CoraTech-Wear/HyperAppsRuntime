@@ -15,6 +15,12 @@ option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
 option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
 option(HA_ENABLE_UNIX_SOCKET "Enable Linux Unix Domain Socket transport adapter" OFF)
 
+set(HA_CORE_SOURCES
+  src/core/runtime.c
+  src/client/client.c
+  src/ipc/haip.c
+)
+
 if(HA_ENABLE_UNIX_SOCKET)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "HA_ENABLE_UNIX_SOCKET is currently supported only on Linux")
@@ -22,11 +28,6 @@ if(HA_ENABLE_UNIX_SOCKET)
   list(APPEND HA_CORE_SOURCES src/platform/linux/haip_unix.c)
 endif()
 
-set(HA_CORE_SOURCES
-  src/core/runtime.c
-  src/client/client.c
-  src/ipc/haip.c
-)
 if(HA_BUILD_SHARED)
   add_library(hyperapps_runtime SHARED ${HA_CORE_SOURCES})
   target_compile_definitions(hyperapps_runtime PRIVATE HA_BUILD_SHARED hyperapps_runtime_EXPORTS)
