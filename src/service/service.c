@@ -168,6 +168,10 @@ ha_status_t ha_service_invoke(ha_service_manager_t *manager,
                                     caller_app_id, method, request_json, request_size,
                                     response_json, response_capacity, out_response_size);
   entry->active_calls--;
+  if (status == HA_OK && *out_response_size > response_capacity) {
+    *out_response_size = 0u;
+    status = HA_ERR_LIMIT;
+  }
   if (entry->reference_count == 0u && entry->active_calls == 0u)
     entry->idle_since_ms = 0u;
   return status;
