@@ -823,3 +823,21 @@ The following remain intentionally open until implementation evidence exists:
 - Vela-specific process, memory protection, IPC, dynamic loading, and networking capabilities.
 
 These decisions must be resolved through implementation evidence and target measurements, not assumptions.
+
+
+## 20. Initial Service Manager API
+
+The first host-neutral Service Manager implementation lives in `include/hyperapps/service.h` and `src/service/service.c`. It is independent of Unix sockets, process APIs, MiniApp, LVGL, and scripting engines.
+
+- The host supplies a fixed-capacity array of service entries; the Core allocates no registry memory and creates no worker threads.
+- Registration records a stable service ID, API version, execution class (`RESIDENT` or `PROCESS`), idle timeout, and host-provided start/stop/invoke callbacks.
+- `PROCESS` is an execution-placement declaration only. The Core does not call `fork`, `exec`, or manage OS processes; a future Host Process Supervisor supplies those callbacks.
+- Acquiring a stopped service invokes its start callback once. Further acquisitions share the same instance and increment its reference count.
+- A service remains running while any acquired reference exists. Releasing the final reference records the idle start time.
+- The host explicitly calls `ha_service_collect_idle(now_ms)`; eligible services are stopped after their configured idle timeout. No implicit timer or background thread is created.
+- Invocation is synchronous and owner-thread-only in this initial API. Request/response buffers are borrowed for the call, and oversized callback responses are rejected.
+- References contain a slot index and generation to reject stale handles after unregister/re-register.
+- The API does not authenticate callers or authorize service capabilities. The Daemon must validate the HAIP session and service permission before acquire/invoke.
+- Callback failures are surfaced to the host. A failed idle stop leaves the service registered and running so the host can retry collection later.
+
+The initial API deliberately leaves service discovery over HAIP, version negotiation policy, asynchronous invocation, cancellation, dependency resolution, process supervision, and service health/restart policy for later milestones.
