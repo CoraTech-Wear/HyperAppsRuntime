@@ -17,6 +17,7 @@ option(HA_ENABLE_UNIX_SOCKET "Enable Linux Unix Domain Socket transport adapter"
 
 set(HA_CORE_SOURCES
   src/core/runtime.c
+  src/service/service.c
   src/client/client.c
   src/ipc/haip.c
   src/ipc/haip_message.c
@@ -60,6 +61,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_runtime_tests tests/unit/test_runtime.c)
   target_link_libraries(ha_runtime_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-core COMMAND ha_runtime_tests)
+  add_executable(ha_service_tests tests/unit/test_service.c)
+  target_link_libraries(ha_service_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-service COMMAND ha_service_tests)
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)
