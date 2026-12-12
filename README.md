@@ -25,7 +25,7 @@ Embedded mode remains available for tests, development, and constrained targets;
 - HAIP v0.1 four-byte big-endian length-prefix framing helpers.
 - Portable HAIP JSON envelope codec with bounded JSON/depth and UTF-8 validation.
 - Host-supplied trusted-peer session gate with session-ID enforcement.
-- Optional Linux nonblocking Unix Domain Socket stream primitives with incremental partial-frame send/receive; enabled with `-DHA_ENABLE_UNIX_SOCKET=ON`.
+- Optional Linux nonblocking Unix Domain Socket stream primitives with incremental partial-frame send/receive and SO_PEERCRED PID/UID/GID retrieval; enabled with `-DHA_ENABLE_UNIX_SOCKET=ON`.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
