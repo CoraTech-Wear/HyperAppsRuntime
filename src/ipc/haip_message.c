@@ -264,6 +264,7 @@ ha_status_t haip_message_encode(const haip_message_t *m,char *out,size_t cap,siz
   if(m->method[0]!='\0') { if(!safe_identifier(m->method,HAIP_METHOD_MAX)||!append_text(out,cap,&n,",\"method\":\"")||!append_text(out,cap,&n,m->method)||!append_char(out,cap,&n,'"'))return HA_ERR_INVALID_ARGUMENT; }
   if(m->data_json_size>0u) {
     json_cursor_t c={m->data_json,m->data_json_size,0u,0u};
+    if(!valid_utf8((const unsigned char *)m->data_json,m->data_json_size))return HA_ERR_INVALID_ARGUMENT;
     skip_ws(&c); if(!parse_value(&c))return HA_ERR_INVALID_ARGUMENT; skip_ws(&c);
     if(c.p!=c.n||!append_text(out,cap,&n,",\"data\":")||m->data_json_size>cap-n)return HA_ERR_LIMIT;
     memcpy(out+n,m->data_json,m->data_json_size); n+=m->data_json_size;
