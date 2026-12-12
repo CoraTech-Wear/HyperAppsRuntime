@@ -13,8 +13,6 @@ extern "C" {
 #define HAIP_APP_ID_MAX 63u
 #define HAIP_SERVICE_ID_MAX 63u
 #define HAIP_METHOD_MAX 63u
-#define HAIP_ERROR_CODE_MAX 31u
-#define HAIP_ERROR_MESSAGE_MAX 127u
 #define HAIP_JSON_MAX_DEPTH 16u
 
 typedef enum haip_message_type {
@@ -37,8 +35,6 @@ typedef struct haip_message {
   char app_id[HAIP_APP_ID_MAX + 1u];
   char service_id[HAIP_SERVICE_ID_MAX + 1u];
   char method[HAIP_METHOD_MAX + 1u];
-  char error_code[HAIP_ERROR_CODE_MAX + 1u];
-  char error_message[HAIP_ERROR_MESSAGE_MAX + 1u];
   const char *data_json;
   size_t data_json_size;
 } haip_message_t;
