@@ -22,7 +22,8 @@ ha_status_t haip_unix_tx_init(haip_unix_tx_t *tx,
                               uint32_t max_frame_size) {
   ha_status_t status;
   if (tx == NULL || payload == NULL || payload_size == 0u ||
-      payload_size > (size_t)UINT32_MAX) {
+      payload_size > (size_t)UINT32_MAX ||
+      payload_size > SIZE_MAX - (size_t)HAIP_HEADER_SIZE) {
     return HA_ERR_INVALID_ARGUMENT;
   }
   status = haip_encode_header((uint32_t)payload_size, max_frame_size,
@@ -51,6 +52,7 @@ ha_status_t haip_unix_tx_flush(int fd, haip_unix_tx_t *tx) {
       data = tx->payload + payload_offset;
       remaining = tx->payload_size - payload_offset;
     }
+    if (remaining > (size_t)SSIZE_MAX) remaining = (size_t)SSIZE_MAX;
     written = send(fd, data, remaining, MSG_NOSIGNAL);
     if (written > 0) {
       tx->bytes_sent += (size_t)written;
@@ -115,8 +117,10 @@ ha_status_t haip_unix_rx_read(int fd,
     }
   }
   while (rx->payload_used < (size_t)rx->payload_size) {
-    ssize_t received = recv(fd, rx->payload + rx->payload_used,
-                            (size_t)rx->payload_size - rx->payload_used, 0);
+    size_t remaining = (size_t)rx->payload_size - rx->payload_used;
+    ssize_t received;
+    if (remaining > (size_t)SSIZE_MAX) remaining = (size_t)SSIZE_MAX;
+    received = recv(fd, rx->payload + rx->payload_used, remaining, 0);
     if (received > 0) {
       rx->payload_used += (size_t)received;
       continue;
