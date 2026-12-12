@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.16)
+project(HyperAppsRuntime VERSION 0.1.0 LANGUAGES C)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+option(HA_BUILD_TESTS "Build Runtime Core tests" ON)
+option(HA_BUILD_SHARED "Build shared Runtime Core library" OFF)
+option(HA_ENABLE_JS_ENGINE "Enable optional JS engine backend" OFF)
+option(HA_ENABLE_IPC "Enable IPC protocol and transport" OFF)
+option(HA_ENABLE_NETWORK "Enable network service" OFF)
+option(HA_ENABLE_FILESYSTEM "Enable filesystem service" OFF)
+option(HA_ENABLE_WORKER_POOL "Enable worker pool" OFF)
+option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
+option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
+
+set(HA_CORE_SOURCES src/core/runtime.c)
+if(HA_BUILD_SHARED)
+  add_library(hyperapps_runtime SHARED ${HA_CORE_SOURCES})
+  target_compile_definitions(hyperapps_runtime PRIVATE HA_BUILD_SHARED hyperapps_runtime_EXPORTS)
+else()
+  add_library(hyperapps_runtime STATIC ${HA_CORE_SOURCES})
+endif()
+add_library(HyperAppsRuntime::Core ALIAS hyperapps_runtime)
+target_include_directories(hyperapps_runtime PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_compile_definitions(hyperapps_runtime PUBLIC
+  HA_ENABLE_JS_ENGINE=$<BOOL:${HA_ENABLE_JS_ENGINE}>
+  HA_ENABLE_IPC=$<BOOL:${HA_ENABLE_IPC}>
+  HA_ENABLE_NETWORK=$<BOOL:${HA_ENABLE_NETWORK}>
+  HA_ENABLE_FILESYSTEM=$<BOOL:${HA_ENABLE_FILESYSTEM}>
+  HA_ENABLE_WORKER_POOL=$<BOOL:${HA_ENABLE_WORKER_POOL}>
+  HA_ENABLE_PROCESS_MANAGER=$<BOOL:${HA_ENABLE_PROCESS_MANAGER}>
+  HA_ENABLE_DYNAMIC_MODULES=$<BOOL:${HA_ENABLE_DYNAMIC_MODULES}>)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(hyperapps_runtime PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+endif()
+if(HA_BUILD_TESTS)
+  enable_testing()
+  add_executable(ha_runtime_tests tests/unit/test_runtime.c)
+  target_link_libraries(ha_runtime_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-core COMMAND ha_runtime_tests)
+endif()
+include(GNUInstallDirs)
+install(TARGETS hyperapps_runtime EXPORT HyperAppsRuntimeTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
