@@ -28,12 +28,12 @@ HA_API void haip_unix_server_init(haip_unix_server_t *server);
 
 /*
  * Create, bind, chmod and listen on path. Existing filesystem entries are
- * never removed or replaced. mode is applied with chmod after bind.
+ * never removed or replaced. The daemon must set a restrictive umask before
+ * opening the listener and place the socket inside a private runtime directory.
  */
 HA_API ha_status_t haip_unix_server_open(haip_unix_server_t *server,
                                          const char *path,
-                                         int backlog,
-                                         uint32_t mode);
+                                         int backlog);
 
 /* Accept one connection and set it nonblocking + close-on-exec. */
 HA_API ha_status_t haip_unix_server_accept(haip_unix_server_t *server,
