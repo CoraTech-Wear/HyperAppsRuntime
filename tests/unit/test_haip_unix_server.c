@@ -1,0 +1,66 @@
+#define _POSIX_C_SOURCE 200809L
+#include "hyperapps/haip_unix_server.h"
+#include "hyperapps/haip_unix.h"
+
+#include <assert.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+int main(void) {
+  haip_unix_server_t server;
+  haip_unix_peer_credentials_t peer;
+  struct sockaddr_un address;
+  char path[HAIP_UNIX_PATH_MAX + 1u];
+  char occupied_path[HAIP_UNIX_PATH_MAX + 1u];
+  int client_fd;
+  int accepted_fd;
+  int flags;
+  int file_fd;
+
+  (void)snprintf(path, sizeof(path), "/tmp/ha-runtime-%ld.sock", (long)getpid());
+  (void)snprintf(occupied_path, sizeof(occupied_path), "/tmp/ha-runtime-%ld.lock", (long)getpid());
+
+  file_fd = open(occupied_path, O_CREAT | O_EXCL | O_WRONLY, 0600);
+  assert(file_fd >= 0);
+  assert(close(file_fd) == 0);
+
+  haip_unix_server_init(&server);
+  assert(haip_unix_server_open(&server, occupied_path, 4, 0600u) == HA_ERR_BUSY);
+  assert(access(occupied_path, F_OK) == 0);
+  assert(unlink(occupied_path) == 0);
+
+  assert(haip_unix_server_open(&server, path, 4, 0600u) == HA_OK);
+  assert(server.fd >= 0);
+  assert(access(path, F_OK) == 0);
+  assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_BUSY);
+
+  client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  assert(client_fd >= 0);
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  (void)strncpy(address.sun_path, path, sizeof(address.sun_path) - 1u);
+  assert(connect(client_fd, (const struct sockaddr *)&address,
+                 (socklen_t)(sizeof(address.sun_family) + strlen(path) + 1u)) == 0);
+
+  assert(haip_unix_server_accept(&server, &accepted_fd) == HA_OK);
+  flags = fcntl(accepted_fd, F_GETFL, 0);
+  assert(flags >= 0 && (flags & O_NONBLOCK) != 0);
+  flags = fcntl(accepted_fd, F_GETFD, 0);
+  assert(flags >= 0 && (flags & FD_CLOEXEC) != 0);
+  assert(haip_unix_get_peer_credentials(accepted_fd, &peer) == HA_OK);
+  assert(peer.pid == (int32_t)getpid());
+
+  assert(close(accepted_fd) == 0);
+  assert(close(client_fd) == 0);
+  assert(haip_unix_server_close(&server) == HA_OK);
+  assert(access(path, F_OK) != 0);
+  assert(server.fd == -1);
+
+  puts("HAIP Unix server tests passed");
+  return 0;
+}
