@@ -1,0 +1,314 @@
+#define _POSIX_C_SOURCE 200809L
+#include "hyperapps/runtime.h"
+#include "hyperapps/service.h"
+#include "hyperapps/haip_connection_manager.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#define DAEMON_MAX_CLIENTS 4u
+#define DAEMON_FRAME_CAPACITY (64u * 1024u)
+#define DAEMON_MAX_FRAME_SIZE (60u * 1024u)
+#define DAEMON_PATH_CAPACITY 512u
+
+static volatile sig_atomic_t g_stop_requested = 0;
+static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
+static uint8_t g_rx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
+static char g_tx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
+
+typedef struct daemon_options {
+  char runtime_root[DAEMON_PATH_CAPACITY];
+  char socket_path[DAEMON_PATH_CAPACITY];
+} daemon_options_t;
+
+static void request_stop(int signal_number) {
+  (void)signal_number;
+  g_stop_requested = 1;
+}
+
+static int copy_path(char *destination, size_t capacity, const char *source) {
+  size_t length;
+  if (destination == NULL || source == NULL) return 0;
+  length = strlen(source);
+  if (length == 0u || length >= capacity) return 0;
+  memcpy(destination, source, length + 1u);
+  return 1;
+}
+
+static void print_usage(const char *program) {
+  (void)fprintf(stdout,
+      "Usage: %s [--runtime-root PATH] [--socket-path PATH]\n"
+      "       %s --help\n"
+      "Runs the Runtime Daemon in the foreground.\n",
+      program, program);
+}
+
+static int parse_options(int argc, char **argv, daemon_options_t *options) {
+  int i;
+  uid_t uid = geteuid();
+  int written;
+  memset(options, 0, sizeof(*options));
+  written = snprintf(options->runtime_root, sizeof(options->runtime_root),
+                     "/tmp/hyperapps-runtime-%lu", (unsigned long)uid);
+  if (written < 0 || (size_t)written >= sizeof(options->runtime_root)) return 0;
+  for (i = 1; i < argc; ++i) {
+    if (strcmp(argv[i], "--help") == 0) {
+      print_usage(argv[0]);
+      return 2;
+    }
+    if (strcmp(argv[i], "--runtime-root") == 0 && i + 1 < argc) {
+      if (!copy_path(options->runtime_root, sizeof(options->runtime_root), argv[++i])) return 0;
+      continue;
+    }
+    if (strcmp(argv[i], "--socket-path") == 0 && i + 1 < argc) {
+      if (!copy_path(options->socket_path, sizeof(options->socket_path), argv[++i])) return 0;
+      continue;
+    }
+    return 0;
+  }
+  if (options->socket_path[0] == '\0') {
+    written = snprintf(options->socket_path, sizeof(options->socket_path),
+                       "%s/daemon.sock", options->runtime_root);
+    if (written < 0 || (size_t)written >= sizeof(options->socket_path)) return 0;
+  }
+  return 1;
+}
+
+static int path_is_direct_child(const char *root, const char *path) {
+  size_t root_length = strlen(root);
+  const char *remainder;
+  if (strncmp(root, path, root_length) != 0 || path[root_length] != '/') return 0;
+  remainder = path + root_length + 1u;
+  return remainder[0] != '\0' && strchr(remainder, '/') == NULL;
+}
+
+static ha_status_t ensure_private_runtime_root(const char *path) {
+  struct stat info;
+  mode_t old_mask = umask(0077);
+  int mkdir_result = mkdir(path, 0700);
+  int mkdir_error = errno;
+  (void)umask(old_mask);
+  if (mkdir_result < 0 && mkdir_error != EEXIST) return HA_ERR_IO;
+  if (lstat(path, &info) < 0 || !S_ISDIR(info.st_mode) ||
+      info.st_uid != geteuid() || (info.st_mode & 0077) != 0) {
+    return HA_ERR_PERMISSION;
+  }
+  return HA_OK;
+}
+
+static ha_status_t acquire_instance_lock(const char *root, int *out_lock_fd) {
+  char path[DAEMON_PATH_CAPACITY];
+  struct stat info;
+  int written = snprintf(path, sizeof(path), "%s/daemon.lock", root);
+  int fd;
+  if (written < 0 || (size_t)written >= sizeof(path)) return HA_ERR_INVALID_ARGUMENT;
+  fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC
+#ifdef O_NOFOLLOW
+            | O_NOFOLLOW
+#endif
+            , 0600);
+  if (fd < 0) return HA_ERR_IO;
+  if (fstat(fd, &info) < 0 || !S_ISREG(info.st_mode) ||
+      info.st_uid != geteuid() || (info.st_mode & 0077) != 0) {
+    (void)close(fd);
+    return HA_ERR_PERMISSION;
+  }
+  if (flock(fd, LOCK_EX | LOCK_NB) < 0) {
+    (void)close(fd);
+    return errno == EWOULDBLOCK ? HA_ERR_BUSY : HA_ERR_IO;
+  }
+  *out_lock_fd = fd;
+  return HA_OK;
+}
+
+static ha_status_t remove_stale_socket(const char *path) {
+  struct sockaddr_un address;
+  struct stat before;
+  struct stat after;
+  int fd;
+  size_t length = strlen(path);
+  if (length >= sizeof(address.sun_path)) return HA_ERR_INVALID_ARGUMENT;
+  if (lstat(path, &before) < 0) return errno == ENOENT ? HA_OK : HA_ERR_IO;
+  if (!S_ISSOCK(before.st_mode) || before.st_uid != geteuid()) return HA_ERR_PERMISSION;
+  fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd < 0) return HA_ERR_IO;
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  memcpy(address.sun_path, path, length + 1u);
+  if (connect(fd, (const struct sockaddr *)&address,
+              (socklen_t)(offsetof(struct sockaddr_un, sun_path) + length + 1u)) == 0) {
+    (void)close(fd);
+    return HA_ERR_BUSY;
+  }
+  {
+    int connect_error = errno;
+    (void)close(fd);
+    if (connect_error != ECONNREFUSED && connect_error != ENOENT) return HA_ERR_IO;
+  }
+  if (lstat(path, &after) < 0) return errno == ENOENT ? HA_OK : HA_ERR_IO;
+  if (!S_ISSOCK(after.st_mode) || after.st_uid != geteuid() ||
+      before.st_dev != after.st_dev || before.st_ino != after.st_ino) {
+    return HA_ERR_BUSY;
+  }
+  return unlink(path) == 0 || errno == ENOENT ? HA_OK : HA_ERR_IO;
+}
+
+/* App registration is not implemented yet; fail closed until trusted mappings exist. */
+static ha_status_t resolve_peer_identity(void *context,
+                                         const haip_unix_peer_credentials_t *peer,
+                                         char out_app_id[HAIP_APP_ID_MAX + 1u]) {
+  (void)context;
+  (void)peer;
+  (void)out_app_id;
+  return HA_ERR_PERMISSION;
+}
+
+static ha_status_t generate_session_id(void *context, uint64_t *out_session_id) {
+  unsigned char bytes[sizeof(uint64_t)];
+  size_t offset = 0u;
+  int fd;
+  (void)context;
+  if (out_session_id == NULL) return HA_ERR_INVALID_ARGUMENT;
+  *out_session_id = 0u;
+  fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return HA_ERR_IO;
+  while (offset < sizeof(bytes)) {
+    ssize_t count = read(fd, bytes + offset, sizeof(bytes) - offset);
+    if (count < 0 && errno == EINTR) continue;
+    if (count <= 0) {
+      (void)close(fd);
+      return HA_ERR_IO;
+    }
+    offset += (size_t)count;
+  }
+  (void)close(fd);
+  memcpy(out_session_id, bytes, sizeof(*out_session_id));
+  if (*out_session_id == 0u) *out_session_id = UINT64_C(1);
+  return HA_OK;
+}
+
+static void on_client_message(void *context,
+                              haip_connection_manager_t *manager,
+                              size_t slot_index,
+                              const haip_message_t *message) {
+  (void)context;
+  (void)manager;
+  (void)slot_index;
+  (void)message;
+  /* Request routing is intentionally not enabled before app authorization exists. */
+}
+
+static int install_signal_handlers(void) {
+  struct sigaction action;
+  memset(&action, 0, sizeof(action));
+  action.sa_handler = request_stop;
+  if (sigemptyset(&action.sa_mask) < 0) return 0;
+  if (sigaction(SIGINT, &action, NULL) < 0) return 0;
+  if (sigaction(SIGTERM, &action, NULL) < 0) return 0;
+  return 1;
+}
+
+int main(int argc, char **argv) {
+  daemon_options_t options;
+  ha_runtime_config_t runtime_config = HA_RUNTIME_CONFIG_INIT;
+  ha_runtime_t *runtime = NULL;
+  ha_service_manager_t service_manager;
+  ha_service_entry_t service_entries[16];
+  haip_unix_server_t server;
+  haip_connection_manager_t connections;
+  int lock_fd = -1;
+  size_t i;
+  ha_status_t status;
+  int parse_result = parse_options(argc, argv, &options);
+  int exit_code = EXIT_FAILURE;
+
+  if (parse_result == 2) return EXIT_SUCCESS;
+  if (parse_result == 0 || !path_is_direct_child(options.runtime_root, options.socket_path)) {
+    print_usage(argv[0]);
+    return EXIT_FAILURE;
+  }
+  haip_unix_server_init(&server);
+  memset(&connections, 0, sizeof(connections));
+  status = ensure_private_runtime_root(options.runtime_root);
+  if (status != HA_OK) {
+    (void)fprintf(stderr, "runtime: unsafe or unavailable runtime root (%d)\n", status);
+    goto cleanup;
+  }
+  status = acquire_instance_lock(options.runtime_root, &lock_fd);
+  if (status != HA_OK) {
+    (void)fprintf(stderr, "runtime: another daemon may already be active (%d)\n", status);
+    goto cleanup;
+  }
+  status = remove_stale_socket(options.socket_path);
+  if (status != HA_OK) {
+    (void)fprintf(stderr, "runtime: cannot safely prepare socket path (%d)\n", status);
+    goto cleanup;
+  }
+  status = ha_runtime_create(&runtime_config, &runtime);
+  if (status != HA_OK) goto cleanup;
+  status = ha_runtime_start(runtime);
+  if (status != HA_OK) goto cleanup;
+  status = ha_service_manager_init(&service_manager, service_entries,
+                                   sizeof(service_entries) / sizeof(service_entries[0]));
+  if (status != HA_OK) goto cleanup;
+
+  {
+    mode_t old_mask = umask(0077);
+    status = haip_unix_server_open(&server, options.socket_path, 8);
+    (void)umask(old_mask);
+  }
+  if (status != HA_OK) {
+    (void)fprintf(stderr, "runtime: failed to open IPC listener (%d)\n", status);
+    goto cleanup;
+  }
+  for (i = 0u; i < DAEMON_MAX_CLIENTS; ++i) {
+    status = haip_connection_slot_init(&g_slots[i],
+        g_rx_buffers[i], sizeof(g_rx_buffers[i]),
+        g_tx_buffers[i], sizeof(g_tx_buffers[i]), DAEMON_MAX_FRAME_SIZE);
+    if (status != HA_OK) goto cleanup;
+  }
+  status = haip_connection_manager_init(&connections, &server, g_slots,
+      DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
+      resolve_peer_identity, generate_session_id, on_client_message, NULL);
+  if (status != HA_OK) goto cleanup;
+  if (!install_signal_handlers()) {
+    (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
+    goto cleanup;
+  }
+
+  (void)fprintf(stderr, "runtime: started; socket=%s; app registry is not configured, clients are rejected\n",
+                options.socket_path);
+  exit_code = EXIT_SUCCESS;
+  while (g_stop_requested == 0) {
+    status = haip_connection_manager_poll_once(&connections, 250);
+    if (status != HA_OK && status != HA_ERR_BUSY) {
+      (void)fprintf(stderr, "runtime: IPC poll failed (%d)\n", status);
+      exit_code = EXIT_FAILURE;
+      break;
+    }
+  }
+
+cleanup:
+  haip_connection_manager_close_all(&connections);
+  (void)haip_unix_server_close(&server);
+  if (runtime != NULL) {
+    (void)ha_runtime_stop(runtime);
+    ha_runtime_destroy(runtime);
+  }
+  if (lock_fd >= 0) {
+    (void)flock(lock_fd, LOCK_UN);
+    (void)close(lock_fd);
+  }
+  if (exit_code == EXIT_SUCCESS) (void)fprintf(stderr, "runtime: stopped cleanly\n");
+  return exit_code;
+}
