@@ -264,6 +264,10 @@ int main(int argc, char **argv) {
                                    sizeof(service_entries) / sizeof(service_entries[0]));
   if (status != HA_OK) goto cleanup;
 
+  if (!install_signal_handlers()) {
+    (void)fprintf(stderr, "runtime: failed to install signal handlers\\n");
+    goto cleanup;
+  }
   {
     mode_t old_mask = umask(0077);
     status = haip_unix_server_open(&server, options.socket_path, 8);
