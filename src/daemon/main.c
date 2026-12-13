@@ -265,7 +265,7 @@ int main(int argc, char **argv) {
   if (status != HA_OK) goto cleanup;
 
   if (!install_signal_handlers()) {
-    (void)fprintf(stderr, "runtime: failed to install signal handlers\\n");
+    (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
     goto cleanup;
   }
   {
@@ -287,11 +287,6 @@ int main(int argc, char **argv) {
       DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
       resolve_peer_identity, generate_session_id, on_client_message, NULL);
   if (status != HA_OK) goto cleanup;
-  if (!install_signal_handlers()) {
-    (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
-    goto cleanup;
-  }
-
   (void)fprintf(stderr, "runtime: started; socket=%s; app registry is not configured, clients are rejected\n",
                 options.socket_path);
   exit_code = EXIT_SUCCESS;
