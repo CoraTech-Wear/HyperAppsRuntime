@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
   (void)snprintf(socket_path, sizeof(socket_path), "%s/daemon.sock", template_path);
   for (attempts = 0; attempts < 100; ++attempts) {
     if (lstat(socket_path, &info) == 0) break;
-    (void)usleep(20000);
+    { struct timespec delay = {0, 20000000L}; (void)nanosleep(&delay, NULL); }
   }
   assert(attempts < 100);
   assert(S_ISSOCK(info.st_mode));
