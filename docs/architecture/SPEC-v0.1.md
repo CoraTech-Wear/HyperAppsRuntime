@@ -841,3 +841,19 @@ The first host-neutral Service Manager implementation lives in `include/hyperapp
 - Callback failures are surfaced to the host. A failed idle stop leaves the service registered and running so the host can retry collection later.
 
 The initial API deliberately leaves service discovery over HAIP, version negotiation policy, asynchronous invocation, cancellation, dependency resolution, process supervision, and service health/restart policy for later milestones.
+
+
+## 21. Initial Linux Runtime Daemon bootstrap
+
+The optional Linux host executable is built with `-DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_DAEMON=ON`. It runs in the foreground and accepts `--runtime-root` and `--socket-path`; the socket must be a direct child of the runtime root.
+
+- The default root is `/tmp/hyperapps-runtime-<effective-uid>`. The root must be owned by the effective user and have no group/other permission bits; the Daemon creates it with mode 0700.
+- A `flock(LOCK_EX | LOCK_NB)` lock on `daemon.lock` enforces one active Daemon per runtime root.
+- Socket preparation only removes a stale socket owned by the effective user after a failed connection probe and an inode recheck. Active sockets and non-socket paths are preserved.
+- The listener is opened under umask 0077. The Daemon initializes Core, the bounded Service Manager storage, the Unix listener, and caller-owned connection buffers in deterministic order.
+- SIGINT and SIGTERM request graceful shutdown. Client descriptors, listener path, Core runtime, and instance lock are released in reverse order.
+- The process remains foreground; service autostart and worker creation are not performed.
+
+This bootstrap intentionally **fails closed for all IPC clients** until the persistent installed-app registry and peer-credential-to-app identity mapping are implemented. It does not yet route RPC messages to services. The connection manager, Service Manager, and Daemon loop are lifecycle groundwork, not a usable application IPC endpoint.
+
+The integration test starts the Daemon, verifies the socket appears, verifies a second instance is rejected, sends SIGTERM, and checks clean exit and socket removal. Linux host CI covers this behavior; X5 cross-build and device validation remain separate acceptance work.
