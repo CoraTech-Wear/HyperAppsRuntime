@@ -70,7 +70,6 @@ if(HA_BUILD_DAEMON)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(hyperapps-runtime PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
   endif()
-  install(TARGETS hyperapps-runtime RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 if(HA_BUILD_TESTS)
   enable_testing()
@@ -108,6 +107,9 @@ if(HA_BUILD_TESTS)
   endif()
 endif()
 include(GNUInstallDirs)
+if(HA_BUILD_DAEMON)
+  install(TARGETS hyperapps-runtime RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 install(TARGETS hyperapps_runtime EXPORT HyperAppsRuntimeTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
