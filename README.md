@@ -16,6 +16,10 @@ The Core does not require a JavaScript engine or any UI framework. Each frontend
 
 Embedded mode remains available for tests, development, and constrained targets; it is not the primary X5 deployment model.
 
+## Execution engine direction
+
+HyperVM is planned as an optional WebAssembly execution subsystem. The initial engine is WAMR, with Wasm Core Modules implemented first and WebAssembly Component Model execution staged separately. HyperVM must remain decoupled from the Runtime Core and must use versioned, permission-checked Host APIs for system operations. See [HyperVM Wasm Architecture Specification v0.1](docs/architecture/HYPERVM-WASM-SPEC-v0.1.md).
+
 ## Current implementation status
 
 - C11 static Core library.
@@ -27,7 +31,7 @@ Embedded mode remains available for tests, development, and constrained targets;
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The Daemon, Unix Domain Socket transport, HAIP JSON envelope/authentication, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The current Client SDK is transport-injected and does not yet open sockets itself. See the GitHub issues for executable milestones.
+The Daemon, Unix Domain Socket transport, HAIP JSON envelope/authentication, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. HyperVM is also a proposed subsystem; WAMR integration and Wasm execution are not implemented yet. The current Client SDK is transport-injected and does not yet open sockets itself. See the GitHub issues for executable milestones.
 
 ## Build
 
@@ -35,4 +39,4 @@ The Daemon, Unix Domain Socket transport, HAIP JSON envelope/authentication, app
     cmake --build build
     ctest --test-dir build --output-on-failure
 
-See [Architecture Specification](docs/architecture/SPEC-v0.1.md) and [HyperFile Native Migration Plan](docs/migration/HYPERFILE-NATIVE-MIGRATION.md).
+See [Architecture Specification](docs/architecture/SPEC-v0.1.md), [HyperVM Wasm Architecture Specification](docs/architecture/HYPERVM-WASM-SPEC-v0.1.md), and [HyperFile Native Migration Plan](docs/migration/HYPERFILE-NATIVE-MIGRATION.md).
