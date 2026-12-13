@@ -29,13 +29,14 @@ Embedded mode remains available for tests, development, and constrained targets;
 - Optional Unix listener lifecycle API: bind/listen without replacing existing paths, accept nonblocking close-on-exec clients, and inode-checked cleanup.
 - Bounded poll-driven HAIP connection manager with per-client RX/TX buffers, SO_PEERCRED identity resolver, secure-session-ID callback, hello/welcome gate, and request callback dispatch.
 - Host-neutral bounded Service Manager API with shared service instances, reference tracking, synchronous dispatch, and explicit idle reclamation.
+- Optional Linux `hyperapps-runtime` foreground Daemon bootstrap with single-instance lock, private runtime directory, stale-socket handling, signal shutdown, and bounded HAIP connection loop.
 - Connection manager tests cover peer identity resolution, handshake, request dispatch, and response framing.
 - Listener tests cover occupied-path preservation, accept flags, peer credentials, normal cleanup, and replacement-path preservation.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The production Daemon lifecycle, client connect/reconnect lifecycle, persistent installed-app credential registry, service-level authorization, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The optional Linux listener and connection manager are low-level building blocks, not a complete production Daemon. The embedding Daemon must provide a trusted peer-identity resolver, a cryptographically secure session-ID generator, set a restrictive process umask, and use a private runtime directory. See the GitHub issues for executable milestones.
+The installed-app credential registry, service-level authorization, client connect/reconnect lifecycle, request routing, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The optional Linux listener and connection manager are low-level building blocks, not a complete production Daemon. The embedding Daemon must provide a trusted peer-identity resolver, a cryptographically secure session-ID generator, set a restrictive process umask, and use a private runtime directory. See the GitHub issues for executable milestones.
 
 ## Build
 
