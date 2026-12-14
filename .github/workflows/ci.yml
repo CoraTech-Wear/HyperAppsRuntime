@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feature/linux-runtime-daemon, feature/haip-unix-transport]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
