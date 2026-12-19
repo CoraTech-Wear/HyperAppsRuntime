@@ -103,6 +103,8 @@ int main(void) {
   haip_message_t message;
   haip_message_t received;
   int client_fd;
+  int broker_pair[2];
+  size_t adopted_slot = SIZE_MAX;
   mode_t old_mask;
 
   memset(&context, 0, sizeof(context));
@@ -155,6 +157,14 @@ int main(void) {
   assert(received.session_id == message.session_id);
 
   haip_connection_manager_close_all(&manager);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, broker_pair) == 0);
+  assert(haip_connection_manager_adopt_broker_channel(
+      &manager, broker_pair[0], "broker.test", &adopted_slot) == HA_OK);
+  assert(adopted_slot == 0u);
+  assert(strcmp(slot.trusted_app_id, "broker.test") == 0);
+  assert(slot.fd == broker_pair[0]);
+  haip_connection_manager_close_all(&manager);
+  assert(close(broker_pair[1]) == 0);
   assert(close(client_fd) == 0);
   assert(haip_unix_server_close(&server) == HA_OK);
   puts("HAIP connection manager tests passed");
