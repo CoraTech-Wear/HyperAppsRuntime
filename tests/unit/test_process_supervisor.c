@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
+#include <time.h>
 
 int main(void) {
   ha_process_supervisor_t supervisor;
@@ -24,7 +24,7 @@ int main(void) {
   for (unsigned i = 0u; i < 50u; ++i) {
     assert(ha_process_supervisor_poll(&supervisor, 102u + (uint64_t)i, &reaped) == HA_OK);
     if (reaped != 0u) break;
-    (void)usleep(10000u);
+    { struct timespec delay = {0, 10000000L}; (void)nanosleep(&delay, NULL); }
   }
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_OK);
   assert(state == HA_PROCESS_EXITED);
