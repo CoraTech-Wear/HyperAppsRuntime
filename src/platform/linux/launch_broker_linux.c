@@ -101,6 +101,37 @@ static ha_status_t validate_channel_fd(int fd) {
   return HA_OK;
 }
 
+
+ha_status_t ha_broker_linux_accept_control(
+    int listener_fd, uid_t trusted_broker_uid, gid_t trusted_broker_gid,
+    uid_t ordinary_app_uid, int *out_control_fd) {
+  struct ucred credentials;
+  socklen_t credentials_size = (socklen_t)sizeof(credentials);
+  int listener_type = 0;
+  socklen_t listener_type_size = (socklen_t)sizeof(listener_type);
+  int fd;
+  if (listener_fd < 0 || out_control_fd == NULL)
+    return HA_ERR_INVALID_ARGUMENT;
+  *out_control_fd = -1;
+  if (trusted_broker_uid == ordinary_app_uid) return HA_ERR_PERMISSION;
+  if (getsockopt(listener_fd, SOL_SOCKET, SO_TYPE, &listener_type,
+                 &listener_type_size) < 0 || listener_type != SOCK_SEQPACKET)
+    return HA_ERR_INVALID_ARGUMENT;
+  fd = accept4(listener_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+  if (fd < 0) return (errno == EAGAIN || errno == EWOULDBLOCK)
+                         ? HA_ERR_BUSY : HA_ERR_IO;
+  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
+                 &credentials_size) < 0 ||
+      credentials_size != (socklen_t)sizeof(credentials) ||
+      credentials.uid != trusted_broker_uid ||
+      credentials.gid != trusted_broker_gid) {
+    (void)close(fd);
+    return HA_ERR_PERMISSION;
+  }
+  *out_control_fd = fd;
+  return HA_OK;
+}
+
 ha_status_t ha_broker_linux_receive_registration(
     int control_fd,
     uid_t trusted_broker_uid,
