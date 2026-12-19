@@ -26,6 +26,17 @@ int main(void) {
   char app_id[HA_APP_REGISTRY_ID_MAX + 1u];
 
   assert(ha_app_registry_init(&registry, records, 4u) == HA_OK);
+
+  fill_record(&first, "bad id", 9u, 9u);
+  assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
+  fill_record(&first, "short-digest", 9u, 9u);
+  first.package_digest[12] = '\\0';
+  assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
+  fill_record(&first, "long-digest", 9u, 9u);
+  first.package_digest[64] = '0';
+  first.package_digest[65] = '\\0';
+  assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
+
   fill_record(&first, "hyperbili", 1001u, 1001u);
   assert(ha_app_registry_register(&registry, &first) == HA_OK);
   assert(ha_app_registry_resolve_peer(&registry, 1001u, 1001u, app_id) == HA_OK);
