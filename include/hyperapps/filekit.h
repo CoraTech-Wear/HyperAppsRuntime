@@ -13,6 +13,14 @@ extern "C" {
 #define HA_FILEKIT_DEFAULT_PAGE_SIZE 64u
 #define HA_FILEKIT_MAX_PAGE_SIZE 256u
 
+/* Open flags are SDK-defined and are translated by the Runtime service. */
+enum {
+  HA_FILEKIT_OPEN_READ = 0x01u,
+  HA_FILEKIT_OPEN_WRITE = 0x02u,
+  HA_FILEKIT_OPEN_CREATE = 0x04u,
+  HA_FILEKIT_OPEN_TRUNCATE = 0x08u
+};
+
 /*
  * FileKit is an asynchronous SDK facade over the Runtime filesystem service.
  * Paths are app-relative UTF-8 paths; absolute paths and "."/".." segments
