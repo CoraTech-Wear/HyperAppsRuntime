@@ -111,6 +111,7 @@ int main(void) {
   {
     int listener = -1;
     int client = -1;
+    int accepted = -1;
     struct sockaddr_un address;
     socklen_t address_length;
     assert(ha_broker_linux_open_control_listener("ha.broker.test", 4,
@@ -127,6 +128,13 @@ int main(void) {
     memcpy(address.sun_path + 1u, "ha.broker.test", 14u);
     address_length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 15u);
     assert(connect(client, (struct sockaddr *)&address, address_length) == 0);
+    assert(ha_broker_linux_accept_control(listener, getuid(), getgid(),
+                                           (uid_t)(getuid() + 1u),
+                                           &accepted) == HA_OK);
+    assert(accepted >= 0);
+    (void)close(accepted);
+    assert(ha_broker_linux_accept_control(listener, getuid(), getgid(),
+                                           getuid(), &accepted) == HA_ERR_PERMISSION);
     (void)close(client);
     (void)close(listener);
   }
