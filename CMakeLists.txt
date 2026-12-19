@@ -24,6 +24,7 @@ set(HA_CORE_SOURCES
   src/core/runtime.c
   src/service/service.c
   src/client/client.c
+  src/kits/filekit.c
   src/ipc/haip.c
   src/ipc/haip_message.c
   src/ipc/haip_session.c
@@ -92,6 +93,9 @@ if(HA_BUILD_TESTS)
     target_link_libraries(ha_process_supervisor_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-process-supervisor COMMAND ha_process_supervisor_tests)
   endif()
+  add_executable(ha_filekit_tests tests/unit/test_filekit.c)
+  target_link_libraries(ha_filekit_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-filekit COMMAND ha_filekit_tests)
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)
