@@ -29,6 +29,7 @@ Embedded mode remains available for tests, development, and constrained targets;
 - Optional Unix listener lifecycle API: bind/listen without replacing existing paths, accept nonblocking close-on-exec clients, and inode-checked cleanup.
 - Bounded poll-driven HAIP connection manager with per-client RX/TX buffers, SO_PEERCRED identity resolver, secure-session-ID callback, hello/welcome gate, and request callback dispatch.
 - Host-neutral bounded Service Manager API with shared service instances, reference tracking, synchronous dispatch, and explicit idle reclamation.
+- Optional Linux Process Supervisor with argv-only execution, bounded child slots, graceful-stop escalation, and explicit child reaping.
 - Connection manager tests cover peer identity resolution, handshake, request dispatch, and response framing.
 - Listener tests cover occupied-path preservation, accept flags, peer credentials, normal cleanup, and replacement-path preservation.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
