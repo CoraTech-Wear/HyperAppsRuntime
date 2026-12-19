@@ -29,3 +29,38 @@ jobs:
           cmake -S . -B build-minimal -DHA_ENABLE_JS_ENGINE=OFF -DHA_ENABLE_IPC=OFF -DHA_ENABLE_NETWORK=OFF -DHA_ENABLE_FILESYSTEM=OFF -DHA_ENABLE_WORKER_POOL=OFF -DHA_ENABLE_PROCESS_MANAGER=OFF -DHA_ENABLE_DYNAMIC_MODULES=OFF
           cmake --build build-minimal --parallel 2
           ctest --test-dir build-minimal --output-on-failure
+
+  armv7-hardfloat:
+    name: ARMv7 EABI5 hard-float cross-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler and binutils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+      - name: Configure and build portable Core
+        run: |
+          cmake -S . -B build-armv7-core \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/armv7-linux-gnueabihf.cmake \
+            -DHA_BUILD_TESTS=OFF -DHA_BUILD_SHARED=OFF
+          cmake --build build-armv7-core --parallel 2
+      - name: Configure and build Linux Daemon
+        run: |
+          cmake -S . -B build-armv7-daemon \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/armv7-linux-gnueabihf.cmake \
+            -DHA_BUILD_TESTS=OFF -DHA_BUILD_SHARED=OFF \
+            -DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_DAEMON=ON
+          cmake --build build-armv7-daemon --parallel 2
+      - name: Verify ARM ELF ABI and dynamic loader
+        run: |
+          sh scripts/verify-armv7-elf.sh build-armv7-daemon/hyperapps-runtime
+          core_object=$(find build-armv7-core -name '*.o' -print -quit)
+          test -n "$core_object"
+          sh scripts/verify-armv7-elf.sh "$core_object"
+      - name: Report toolchain sysroot and libc baseline
+        run: |
+          arm-linux-gnueabihf-gcc -dumpmachine
+          arm-linux-gnueabihf-gcc -print-sysroot
+          arm-linux-gnueabihf-gcc -print-file-name=libc.so
+          echo "CI sysroot validates ARM ABI only; X5 glibc 2.23 compatibility requires the device Buildroot sysroot."
