@@ -25,6 +25,10 @@ Native HAR / MiniApp adapter / future LVGL adapter
 
 Kits define API semantics. Runtime services perform privileged work and enforce permissions on every request against the authenticated app identity. Client-side checks are not security boundaries. JSON carries bounded control metadata; large data uses handles or bounded data channels, never Base64 JSON.
 
+## 1.1 App identity and authentication
+
+The trusted app-identity boundary, Linux deployment profiles, HAIP handshake requirements, and acceptance tests are specified in [APP-IDENTITY-AUTH-v0.1.md](APP-IDENTITY-AUTH-v0.1.md). The current connection manager must remain fail-closed until that boundary is implemented; a hello `app_id` is never proof of identity.
+
 ## 2. Common API rules
 
 - Public structures use `struct_size` and `abi_version` when extensible.
