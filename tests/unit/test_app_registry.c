@@ -30,11 +30,11 @@ int main(void) {
   fill_record(&first, "bad id", 9u, 9u);
   assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
   fill_record(&first, "short-digest", 9u, 9u);
-  first.package_digest[12] = '\\0';
+  first.package_digest[12] = '\0';
   assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
   fill_record(&first, "long-digest", 9u, 9u);
   first.package_digest[64] = '0';
-  first.package_digest[65] = '\\0';
+  first.package_digest[65] = '\0';
   assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
 
   fill_record(&first, "hyperbili", 1001u, 1001u);
