@@ -21,6 +21,18 @@ HA_API ha_status_t ha_broker_linux_open_control_listener(
     int *out_listener_fd);
 
 /*
+ * Accept one control connection and authenticate its kernel peer credentials.
+ * The accepted FD is nonblocking and close-on-exec. The broker UID must be
+ * distinct from ordinary_app_uid. Ownership transfers only on HA_OK.
+ */
+HA_API ha_status_t ha_broker_linux_accept_control(
+    int listener_fd,
+    uid_t trusted_broker_uid,
+    gid_t trusted_broker_gid,
+    uid_t ordinary_app_uid,
+    int *out_control_fd);
+
+/*
  * Receive one REGISTER_CHANNEL packet from an already accepted AF_UNIX
  * SOCK_SEQPACKET control connection. The broker UID must be distinct from
  * ordinary_app_uid; same-UID deployments cannot authenticate this boundary.
