@@ -3,6 +3,10 @@
 **Status:** Design baseline; implementation pending  
 **Applies to:** Runtime Daemon, Native HAR clients, MiniApp host adapter, future LVGL adapter
 
+## Related implementation contract
+
+For the shared-UID Linux/Buildroot profile, see [Linux Launch Broker and Channel Binding v0.1](LINUX-LAUNCH-BROKER-v0.1.md). It specifies the trusted broker, protected control channel, descriptor handoff, launch-instance lifecycle, and fail-closed behavior.
+
 ## 1. Security objective
 
 The Runtime must derive the caller identity from a trusted installation/launch boundary. A client-supplied `app_id` is only a claim and must never establish identity. Every service permission check uses the identity bound to the authenticated HAIP session.
