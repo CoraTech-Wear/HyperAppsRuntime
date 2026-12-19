@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DHA_BUILD_TESTS=ON -DHA_ENABLE_UNIX_SOCKET=ON
+        run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DHA_BUILD_TESTS=ON -DHA_ENABLE_UNIX_SOCKET=ON -DHA_ENABLE_PROCESS_MANAGER=ON
       - name: Build
         run: cmake --build build --parallel 2
       - name: Test
