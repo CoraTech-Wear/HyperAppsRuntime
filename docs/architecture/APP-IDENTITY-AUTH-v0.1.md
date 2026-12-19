@@ -5,7 +5,7 @@
 
 ## Related implementation contract
 
-For the shared-UID Linux/Buildroot profile, see [Linux Launch Broker and Channel Binding v0.1](LINUX-LAUNCH-BROKER-v0.1.md). It specifies the trusted broker, protected control channel, descriptor handoff, launch-instance lifecycle, and fail-closed behavior.
+For the shared-UID Linux/Buildroot profile, see [Linux Launch Broker and Channel Binding v0.1](LINUX-LAUNCH-BROKER-v0.1.md) and its [Broker Control Protocol v0.1](BROKER-CONTROL-PROTOCOL-v0.1.md). Together they specify the trusted broker, protected control channel, descriptor handoff, launch-instance lifecycle, and fail-closed behavior.
 
 ## 1. Security objective
 
