@@ -1,6 +1,6 @@
 # HyperApps Launch Broker Control Protocol v0.1
 
-**Status:** Protocol design baseline; transport implementation pending  
+**Status:** Protocol design baseline; Linux receive-side transport primitive implemented, daemon integration pending  
 **Scope:** Linux daemon mode, local AF_UNIX control channel  
 **Related:** `LINUX-LAUNCH-BROKER-v0.1.md`, `APP-IDENTITY-AUTH-v0.1.md`
 
@@ -83,6 +83,12 @@ The daemon MUST handle Broker restart as a new control epoch. Registrations from
 - Descriptor registration and app hello cannot substitute another app ID.
 - Capacity exhaustion leaves no partially registered state.
 
-## 8. Implementation gate
+## 8. Current implementation boundary
+
+`include/hyperapps/launch_broker_linux.h` and `src/platform/linux/launch_broker_linux.c` provide a receive-side primitive for an already accepted `AF_UNIX` `SOCK_SEQPACKET` control connection. It verifies `SO_PEERCRED` against an explicitly supplied broker UID/GID, refuses configurations where the broker UID equals the ordinary-app UID, receives one fixed registration record with ancillary data, requires exactly one descriptor, rejects truncation, validates the descriptor as a connected AF_UNIX stream socket, and closes received descriptors on rejection. The unit test covers valid handoff, missing/extra descriptors, and the same-UID fail-closed condition.
+
+This is deliberately not a listener, broker-launch implementation, protected installer registry, launch-table/nonce verifier, or lifecycle manager. The caller must provide a control FD whose creation and access policy are already trusted, and must perform the remaining registration checks before calling the connection-manager adoption seam. The primitive does not independently prove that a supplied control FD came from a correctly launched broker.
+
+## 9. Implementation gate
 
 This document is a protocol contract, not an implementation claim. The daemon MUST continue rejecting ordinary clients until the Broker has a protected execution identity, the installer-backed registry is authoritative, the control transport validates credentials and ancillary descriptors, and process lifecycle revocation is implemented and tested.
