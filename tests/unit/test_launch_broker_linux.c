@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 static void put_be16(uint8_t *p, uint16_t value) {
@@ -107,6 +108,28 @@ int main(void) {
   run_case(1u, 1);
   run_case(0u, 0);
   run_case(2u, 0);
+  {
+    int listener = -1;
+    int client = -1;
+    struct sockaddr_un address;
+    socklen_t address_length;
+    assert(ha_broker_linux_open_control_listener("ha.broker.test", 4,
+                                                  &listener) == HA_OK);
+    assert(listener >= 0);
+    assert(ha_broker_linux_open_control_listener("../bad", 4,
+                                                  &client) == HA_ERR_INVALID_ARGUMENT);
+    assert(client == -1);
+    client = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+    assert(client >= 0);
+    memset(&address, 0, sizeof(address));
+    address.sun_family = AF_UNIX;
+    address.sun_path[0] = '\\0';
+    memcpy(address.sun_path + 1u, "ha.broker.test", 14u);
+    address_length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 15u);
+    assert(connect(client, (struct sockaddr *)&address, address_length) == 0);
+    (void)close(client);
+    (void)close(listener);
+  }
   (void)puts("Linux broker transport tests passed");
   return 0;
 }
