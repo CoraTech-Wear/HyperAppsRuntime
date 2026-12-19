@@ -10,6 +10,62 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+
+static int valid_control_name(const char *name, size_t *out_length) {
+  size_t length = 0u;
+  if (name == NULL || out_length == NULL) return 0;
+  while (name[length] != '\\0') {
+    unsigned char ch = (unsigned char)name[length];
+    if (length >= 100u ||
+        !((ch >= (unsigned char)'a' && ch <= (unsigned char)'z') ||
+          (ch >= (unsigned char)'A' && ch <= (unsigned char)'Z') ||
+          (ch >= (unsigned char)'0' && ch <= (unsigned char)'9') ||
+          ch == (unsigned char)'_' || ch == (unsigned char)'-' ||
+          ch == (unsigned char)'.')) return 0;
+    ++length;
+  }
+  if (length == 0u) return 0;
+  *out_length = length;
+  return 1;
+}
+
+ha_status_t ha_broker_linux_open_control_listener(
+    const char *name, int backlog, int *out_listener_fd) {
+  struct sockaddr_un address;
+  size_t name_length;
+  int fd;
+  int flags;
+  socklen_t address_length;
+  if (out_listener_fd == NULL || backlog <= 0 ||
+      !valid_control_name(name, &name_length)) return HA_ERR_INVALID_ARGUMENT;
+  *out_listener_fd = -1;
+  fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+  if (fd < 0) return HA_ERR_IO;
+  flags = fcntl(fd, F_GETFD);
+  if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+    (void)close(fd);
+    return HA_ERR_IO;
+  }
+  flags = fcntl(fd, F_GETFL);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+    (void)close(fd);
+    return HA_ERR_IO;
+  }
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  address.sun_path[0] = '\\0';
+  memcpy(address.sun_path + 1u, name, name_length);
+  address_length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) +
+                               1u + name_length);
+  if (bind(fd, (struct sockaddr *)&address, address_length) < 0 ||
+      listen(fd, backlog) < 0) {
+    (void)close(fd);
+    return HA_ERR_IO;
+  }
+  *out_listener_fd = fd;
+  return HA_OK;
+}
+
 static void close_received_fds(struct msghdr *message) {
   struct cmsghdr *header;
   for (header = CMSG_FIRSTHDR(message); header != NULL;
