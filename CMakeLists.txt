@@ -29,6 +29,14 @@ set(HA_CORE_SOURCES
   src/ipc/haip_session.c
 )
 
+if(HA_ENABLE_PROCESS_MANAGER AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  message(FATAL_ERROR "HA_ENABLE_PROCESS_MANAGER is currently supported only on Linux")
+endif()
+
+if(HA_ENABLE_PROCESS_MANAGER)
+  list(APPEND HA_CORE_SOURCES src/platform/linux/process_supervisor.c)
+endif()
+
 if(HA_ENABLE_UNIX_SOCKET)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "HA_ENABLE_UNIX_SOCKET is currently supported only on Linux")
@@ -79,6 +87,11 @@ if(HA_BUILD_TESTS)
   add_executable(ha_service_tests tests/unit/test_service.c)
   target_link_libraries(ha_service_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-service COMMAND ha_service_tests)
+  if(HA_ENABLE_PROCESS_MANAGER)
+    add_executable(ha_process_supervisor_tests tests/unit/test_process_supervisor.c)
+    target_link_libraries(ha_process_supervisor_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-process-supervisor COMMAND ha_process_supervisor_tests)
+  endif()
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)

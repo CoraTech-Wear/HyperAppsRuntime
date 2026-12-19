@@ -843,7 +843,23 @@ The first host-neutral Service Manager implementation lives in `include/hyperapp
 The initial API deliberately leaves service discovery over HAIP, version negotiation policy, asynchronous invocation, cancellation, dependency resolution, process supervision, and service health/restart policy for later milestones.
 
 
-## 21. Initial Linux Runtime Daemon bootstrap
+## 21. Initial Linux Process Supervisor
+
+The Linux Host adapter in `include/hyperapps/process_supervisor.h` and `src/platform/linux/process_supervisor.c` provides bounded child-process lifecycle management. It is enabled only with `HA_ENABLE_PROCESS_MANAGER` on Linux and is not part of the portable Core.
+
+- The host supplies a fixed-capacity slot array; the supervisor creates no thread and uses owner-thread-only calls.
+- Process creation accepts an absolute executable path and a NULL-terminated argv vector. It calls `execv` directly; no shell or command-string parsing is exposed.
+- Before start, the adapter checks that the path resolves to an executable regular file. This is a basic guard, not package authentication: the Daemon must validate publisher/package ownership, installation root, executable provenance, and policy before calling it.
+- A close-on-exec error pipe reports immediate exec failure to the parent.
+- `poll` uses `waitpid(WNOHANG)` to reap children and records normal exit codes or terminating signals.
+- Stop requests send SIGTERM first; a later poll escalates to SIGKILL after the supplied grace period.
+- Exited slots remain occupied until explicitly released. Generation-tagged handles reject stale references.
+- This adapter does not yet implement UID/GID changes, supplementary groups, chroot/mount namespaces, seccomp, cgroups, resource quotas, stdout/stderr capture, restart policy, dependency ordering, or daemon crash recovery. It must not be described as a complete security sandbox.
+
+The initial test exercises spawn, graceful stop, reap, status retrieval, stale-handle rejection, and invalid executable rejection. Production use still requires trusted install-root enforcement and device validation.
+
+
+## 22. Initial Linux Runtime Daemon bootstrap
 
 The optional Linux host executable is built with `-DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_DAEMON=ON`. It runs in the foreground and accepts `--runtime-root` and `--socket-path`; the socket must be a direct child of the runtime root.
 
