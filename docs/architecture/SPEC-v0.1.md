@@ -857,3 +857,19 @@ The Linux Host adapter in `include/hyperapps/process_supervisor.h` and `src/plat
 - This adapter does not yet implement UID/GID changes, supplementary groups, chroot/mount namespaces, seccomp, cgroups, resource quotas, stdout/stderr capture, restart policy, dependency ordering, or daemon crash recovery. It must not be described as a complete security sandbox.
 
 The initial test exercises spawn, graceful stop, reap, status retrieval, stale-handle rejection, and invalid executable rejection. Production use still requires trusted install-root enforcement and device validation.
+
+
+## 22. Initial Linux Runtime Daemon bootstrap
+
+The optional Linux host executable is built with `-DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_DAEMON=ON`. It runs in the foreground and accepts `--runtime-root` and `--socket-path`; the socket must be a direct child of the runtime root.
+
+- The default root is `/tmp/hyperapps-runtime-<effective-uid>`. The root must be owned by the effective user and have no group/other permission bits; the Daemon creates it with mode 0700.
+- A `flock(LOCK_EX | LOCK_NB)` lock on `daemon.lock` enforces one active Daemon per runtime root.
+- Socket preparation only removes a stale socket owned by the effective user after a failed connection probe and an inode recheck. Active sockets and non-socket paths are preserved.
+- The listener is opened under umask 0077. The Daemon initializes Core, the bounded Service Manager storage, the Unix listener, and caller-owned connection buffers in deterministic order.
+- SIGINT and SIGTERM request graceful shutdown. Client descriptors, listener path, Core runtime, and instance lock are released in reverse order.
+- The process remains foreground; service autostart and worker creation are not performed.
+
+This bootstrap intentionally **fails closed for all IPC clients** until the persistent installed-app registry and peer-credential-to-app identity mapping are implemented. It does not yet route RPC messages to services. The connection manager, Service Manager, and Daemon loop are lifecycle groundwork, not a usable application IPC endpoint.
+
+The integration test starts the Daemon, verifies the socket appears, verifies a second instance is rejected, sends SIGTERM, and checks clean exit and socket removal. Linux host CI covers this behavior; X5 cross-build and device validation remain separate acceptance work.

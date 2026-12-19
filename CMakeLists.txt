@@ -14,6 +14,11 @@ option(HA_ENABLE_WORKER_POOL "Enable worker pool" OFF)
 option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
 option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
 option(HA_ENABLE_UNIX_SOCKET "Enable Linux Unix Domain Socket transport adapter" OFF)
+option(HA_BUILD_DAEMON "Build the Linux Runtime Daemon executable" OFF)
+
+if(HA_BUILD_DAEMON AND NOT HA_ENABLE_UNIX_SOCKET)
+  message(FATAL_ERROR "HA_BUILD_DAEMON requires HA_ENABLE_UNIX_SOCKET=ON")
+endif()
 
 set(HA_CORE_SOURCES
   src/core/runtime.c
@@ -64,6 +69,16 @@ target_compile_definitions(hyperapps_runtime PUBLIC
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(hyperapps_runtime PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
 endif()
+if(HA_BUILD_DAEMON)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "HA_BUILD_DAEMON is currently supported only on Linux")
+  endif()
+  add_executable(hyperapps-runtime src/daemon/main.c)
+  target_link_libraries(hyperapps-runtime PRIVATE HyperAppsRuntime::Core)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(hyperapps-runtime PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+  endif()
+endif()
 if(HA_BUILD_TESTS)
   enable_testing()
   add_executable(ha_runtime_tests tests/unit/test_runtime.c)
@@ -96,9 +111,18 @@ if(HA_BUILD_TESTS)
     add_executable(ha_haip_connection_manager_tests tests/unit/test_haip_connection_manager.c)
     target_link_libraries(ha_haip_connection_manager_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-connection-manager COMMAND ha_haip_connection_manager_tests)
+    if(HA_BUILD_DAEMON)
+      add_executable(ha_daemon_integration_tests tests/integration/test_daemon.c)
+      add_test(NAME runtime-daemon-lifecycle
+        COMMAND ha_daemon_integration_tests $<TARGET_FILE:hyperapps-runtime>)
+      set_tests_properties(runtime-daemon-lifecycle PROPERTIES TIMEOUT 10)
+    endif()
   endif()
 endif()
 include(GNUInstallDirs)
+if(HA_BUILD_DAEMON)
+  install(TARGETS hyperapps-runtime RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 install(TARGETS hyperapps_runtime EXPORT HyperAppsRuntimeTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
