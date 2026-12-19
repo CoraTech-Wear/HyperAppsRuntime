@@ -2,7 +2,7 @@
 
 **Status:** Implementation contract proposal  
 **Scope:** Linux/Buildroot daemon mode; shared-UID deployments  
-**Related:** `APP-IDENTITY-AUTH-v0.1.md`
+**Related:** `APP-IDENTITY-AUTH-v0.1.md`, `BROKER-CONTROL-PROTOCOL-v0.1.md`
 
 ## 1. Goal
 
@@ -74,7 +74,11 @@ No fallback to trusting the HAIP hello field, socket pathname, PID alone, or a s
 
 A connected descriptor proves channel provenance only when the descriptor was delivered through a protected broker path. It does not by itself protect against a compromised broker, root, or another process that can access the broker's control socket. The platform security boundary must be documented honestly.
 
-## 9. Initial connection-manager integration boundary
+## 9. Control protocol baseline
+
+The fixed registration record, ancillary descriptor rules, broker identity policy, lifecycle messages, and acceptance tests are specified in [Broker Control Protocol v0.1](BROKER-CONTROL-PROTOCOL-v0.1.md). The protocol document is a design baseline; no SCM_RIGHTS receiver or authenticated control listener is implemented yet.
+
+## 10. Initial connection-manager integration boundary
 
 The Linux HAIP connection manager now exposes
 `haip_connection_manager_adopt_broker_channel()`. It can attach an already
