@@ -85,3 +85,7 @@ After authentication:
 - Revoked/uninstalled apps cannot establish new sessions.
 - Permission denial occurs server-side for every protected method.
 - Disconnect revokes session-bound handles and pending requests.
+
+## Current registry implementation boundary
+
+The initial `ha_app_registry` Core API is an in-memory, caller-owned registry intended for installer/daemon integration. It validates app identifiers and fixed-size SHA-256 digest strings, supports enabled/revoked state, and resolves only a unique enabled UID/GID mapping. If multiple enabled apps share the same UID/GID, resolution returns `HA_ERR_PERMISSION` rather than guessing. This API does not persist records, verify package bytes, authenticate the installer, or solve shared-UID identity by itself. Those guarantees must be supplied by the protected installer/launch-broker integration before the registry is treated as security-authoritative.
