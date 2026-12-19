@@ -48,6 +48,7 @@ if(HA_ENABLE_UNIX_SOCKET)
     src/platform/linux/haip_unix.c
     src/platform/linux/haip_unix_server.c
     src/platform/linux/haip_connection_manager.c
+    src/platform/linux/launch_broker_linux.c
   )
 endif()
 
@@ -123,6 +124,9 @@ if(HA_BUILD_TESTS)
     add_executable(ha_haip_connection_manager_tests tests/unit/test_haip_connection_manager.c)
     target_link_libraries(ha_haip_connection_manager_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-connection-manager COMMAND ha_haip_connection_manager_tests)
+    add_executable(ha_launch_broker_linux_tests tests/unit/test_launch_broker_linux.c)
+    target_link_libraries(ha_launch_broker_linux_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-launch-broker-linux COMMAND ha_launch_broker_linux_tests)
     if(HA_BUILD_DAEMON)
       add_executable(ha_daemon_integration_tests tests/integration/test_daemon.c)
       add_test(NAME runtime-daemon-lifecycle
