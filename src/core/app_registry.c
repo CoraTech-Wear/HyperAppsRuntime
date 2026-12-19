@@ -19,7 +19,7 @@ static int valid_digest(const char *value) {
   if (value == NULL) return 0;
   for (i = 0u; i < HA_APP_REGISTRY_DIGEST_HEX_SIZE; ++i) {
     unsigned char c = (unsigned char)value[i];
-    if (c == '\\0' ||
+    if (c == '\0' ||
         !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
           (c >= 'A' && c <= 'F'))) return 0;
   }
