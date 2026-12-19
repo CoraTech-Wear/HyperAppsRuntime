@@ -73,3 +73,25 @@ No fallback to trusting the HAIP hello field, socket pathname, PID alone, or a s
 ## 8. Security note
 
 A connected descriptor proves channel provenance only when the descriptor was delivered through a protected broker path. It does not by itself protect against a compromised broker, root, or another process that can access the broker's control socket. The platform security boundary must be documented honestly.
+
+## 9. Initial connection-manager integration boundary
+
+The Linux HAIP connection manager now exposes
+`haip_connection_manager_adopt_broker_channel()`. It can attach an already
+connected, broker-provisioned endpoint to a free server-side connection slot
+and bind that slot to the trusted app ID supplied by its caller. The manager
+takes ownership of the descriptor only when the call succeeds.
+
+This is deliberately a narrow integration seam, **not a complete Launch Broker**.
+The caller must authenticate the broker control channel, verify the install
+record and launch policy, and obtain the descriptor through the protected
+handoff before invoking the API. The API itself does not authenticate the
+caller, verify package bytes, receive `SCM_RIGHTS`, or monitor child-process
+exit. Until those host-side pieces are implemented, the daemon must not expose
+this function to ordinary app clients or use it as a substitute for broker
+authentication.
+
+The connection-manager unit test covers adoption of a pre-provisioned socket
+pair and confirms that the server-side slot retains the caller-supplied trusted
+identity. It is a plumbing test, not a security test of the broker control
+channel.
