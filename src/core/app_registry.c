@@ -1,6 +1,7 @@
 #include "hyperapps/app_registry.h"
 
 #include <string.h>
+#include <stdint.h>
 
 static int valid_id(const char *value) {
   size_t i;
@@ -15,13 +16,13 @@ static int valid_id(const char *value) {
 
 static int valid_digest(const char *value) {
   size_t i;
-  if (value == NULL || strlen(value) != HA_APP_REGISTRY_DIGEST_HEX_SIZE) return 0;
+  if (value == NULL) return 0;
   for (i = 0u; i < HA_APP_REGISTRY_DIGEST_HEX_SIZE; ++i) {
     unsigned char c = (unsigned char)value[i];
     if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
           (c >= 'A' && c <= 'F'))) return 0;
   }
-  return 1;
+  return value[HA_APP_REGISTRY_DIGEST_HEX_SIZE] == '\0';
 }
 
 static size_t find_index(const ha_app_registry_t *registry, const char *app_id) {
@@ -36,7 +37,8 @@ static size_t find_index(const ha_app_registry_t *registry, const char *app_id) 
 ha_status_t ha_app_registry_init(ha_app_registry_t *registry,
                                  ha_app_record_t *records,
                                  size_t capacity) {
-  if (registry == NULL || records == NULL || capacity == 0u) return HA_ERR_INVALID_ARGUMENT;
+  if (registry == NULL || records == NULL || capacity == 0u ||
+      capacity > SIZE_MAX / sizeof(*records)) return HA_ERR_INVALID_ARGUMENT;
   memset(registry, 0, sizeof(*registry));
   memset(records, 0, capacity * sizeof(*records));
   registry->records = records;
