@@ -823,3 +823,37 @@ The following remain intentionally open until implementation evidence exists:
 - Vela-specific process, memory protection, IPC, dynamic loading, and networking capabilities.
 
 These decisions must be resolved through implementation evidence and target measurements, not assumptions.
+
+
+## 20. Initial Service Manager API
+
+The first host-neutral Service Manager implementation lives in `include/hyperapps/service.h` and `src/service/service.c`. It is independent of Unix sockets, process APIs, MiniApp, LVGL, and scripting engines.
+
+- The host supplies a fixed-capacity array of service entries; the Core allocates no registry memory and creates no worker threads.
+- Registration records a stable service ID, API version, execution class (`RESIDENT` or `PROCESS`), idle timeout, and host-provided start/stop/invoke callbacks.
+- `PROCESS` is an execution-placement declaration only. The Core does not call `fork`, `exec`, or manage OS processes; a future Host Process Supervisor supplies those callbacks.
+- Acquiring a stopped service invokes its start callback once. Further acquisitions share the same instance and increment its reference count.
+- A service remains running while any acquired reference exists. Releasing the final reference records the idle start time.
+- The host explicitly calls `ha_service_collect_idle(now_ms)`; eligible services are stopped after their configured idle timeout. No implicit timer or background thread is created.
+- Invocation is synchronous and owner-thread-only in this initial API. Request/response buffers are borrowed for the call, and oversized callback responses are rejected.
+- References contain a slot index and generation to reject stale handles after unregister/re-register.
+- The API does not authenticate callers or authorize service capabilities. The Daemon must validate the HAIP session and service permission before acquire/invoke.
+- Callback failures are surfaced to the host. A failed idle stop leaves the service registered and running so the host can retry collection later.
+
+The initial API deliberately leaves service discovery over HAIP, version negotiation policy, asynchronous invocation, cancellation, dependency resolution, process supervision, and service health/restart policy for later milestones.
+
+
+## 21. Initial Linux Process Supervisor
+
+The Linux Host adapter in `include/hyperapps/process_supervisor.h` and `src/platform/linux/process_supervisor.c` provides bounded child-process lifecycle management. It is enabled only with `HA_ENABLE_PROCESS_MANAGER` on Linux and is not part of the portable Core.
+
+- The host supplies a fixed-capacity slot array; the supervisor creates no thread and uses owner-thread-only calls.
+- Process creation accepts an absolute executable path and a NULL-terminated argv vector. It calls `execv` directly; no shell or command-string parsing is exposed.
+- Before start, the adapter checks that the path resolves to an executable regular file. This is a basic guard, not package authentication: the Daemon must validate publisher/package ownership, installation root, executable provenance, and policy before calling it.
+- A close-on-exec error pipe reports immediate exec failure to the parent.
+- `poll` uses `waitpid(WNOHANG)` to reap children and records normal exit codes or terminating signals.
+- Stop requests send SIGTERM first; a later poll escalates to SIGKILL after the supplied grace period.
+- Exited slots remain occupied until explicitly released. Generation-tagged handles reject stale references.
+- This adapter does not yet implement UID/GID changes, supplementary groups, chroot/mount namespaces, seccomp, cgroups, resource quotas, stdout/stderr capture, restart policy, dependency ordering, or daemon crash recovery. It must not be described as a complete security sandbox.
+
+The initial test exercises spawn, graceful stop, reap, status retrieval, stale-handle rejection, and invalid executable rejection. Production use still requires trusted install-root enforcement and device validation.
