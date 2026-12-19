@@ -16,6 +16,10 @@ The Core does not require a JavaScript engine or any UI framework. Each frontend
 
 Embedded mode remains available for tests, development, and constrained targets; it is not the primary X5 deployment model.
 
+## Execution engine direction
+
+HyperVM is planned as an optional WebAssembly execution subsystem. The initial engine is WAMR, with Wasm Core Modules implemented first and WebAssembly Component Model execution staged separately. HyperVM must remain decoupled from the Runtime Core and must use versioned, permission-checked Host APIs for system operations. See [HyperVM Wasm Architecture Specification v0.1](docs/architecture/HYPERVM-WASM-SPEC-v0.1.md).
+
 ## Current implementation status
 
 - C11 static Core library.
