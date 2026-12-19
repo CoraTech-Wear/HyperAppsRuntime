@@ -216,7 +216,7 @@ ha_status_t haip_connection_manager_adopt_broker_channel(
     if (haip_unix_rx_init(&slot->rx, slot->rx_storage,
                           slot->rx_capacity, manager->max_frame_size) != HA_OK) {
       slot->fd = -1;
-      slot->trusted_app_id[0] = '\\0';
+      slot->trusted_app_id[0] = '\0';
       return HA_ERR_BAD_STATE;
     }
   }
