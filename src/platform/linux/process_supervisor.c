@@ -1,0 +1,163 @@
+#define _POSIX_C_SOURCE 200809L
+#include "hyperapps/process_supervisor.h"
+
+#include <errno.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <fcntl.h>
+
+static ha_process_slot_t *resolve_process(ha_process_supervisor_t *s, ha_process_ref_t ref) {
+  ha_process_slot_t *slot;
+  if (ref.slot_index >= s->capacity) return NULL;
+  slot = &s->slots[ref.slot_index];
+  if (slot->state == HA_PROCESS_EMPTY || slot->generation != ref.generation) return NULL;
+  return slot;
+}
+
+ha_status_t ha_process_supervisor_init(ha_process_supervisor_t *s,
+                                       ha_process_slot_t *slots, size_t capacity) {
+  size_t i;
+  if (s == NULL || slots == NULL || capacity == 0u || capacity > (size_t)UINT32_MAX)
+    return HA_ERR_INVALID_ARGUMENT;
+  memset(s, 0, sizeof(*s));
+  memset(slots, 0, capacity * sizeof(*slots));
+  for (i = 0u; i < capacity; ++i) slots[i].generation = 1u;
+  s->slots = slots;
+  s->capacity = capacity;
+  s->initialized = 1u;
+  return HA_OK;
+}
+
+ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
+                             char *const argv[], ha_process_ref_t *out_process) {
+  struct stat info;
+  size_t i;
+  int pipefd[2];
+  pid_t pid;
+  int child_errno = 0;
+  ssize_t n;
+  ha_process_slot_t *slot = NULL;
+  if (s == NULL || executable == NULL || argv == NULL || argv[0] == NULL ||
+      out_process == NULL || s->initialized == 0u || executable[0] != '/')
+    return HA_ERR_INVALID_ARGUMENT;
+  out_process->slot_index = 0u;
+  out_process->generation = 0u;
+  if (stat(executable, &info) < 0 || !S_ISREG(info.st_mode) || access(executable, X_OK) < 0)
+    return HA_ERR_PERMISSION;
+  for (i = 0u; i < s->capacity; ++i) {
+    if (s->slots[i].state == HA_PROCESS_EMPTY) { slot = &s->slots[i]; break; }
+  }
+  if (slot == NULL) return HA_ERR_LIMIT;
+  if (pipe(pipefd) < 0) return HA_ERR_IO;
+  if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0) {
+    (void)close(pipefd[0]); (void)close(pipefd[1]); return HA_ERR_IO;
+  }
+  pid = fork();
+  if (pid < 0) {
+    (void)close(pipefd[0]); (void)close(pipefd[1]); return HA_ERR_IO;
+  }
+  if (pid == 0) {
+    (void)close(pipefd[0]);
+    execv(executable, argv);
+    child_errno = errno;
+    (void)write(pipefd[1], &child_errno, sizeof(child_errno));
+    _exit(127);
+  }
+  (void)close(pipefd[1]);
+  do { n = read(pipefd[0], &child_errno, sizeof(child_errno)); } while (n < 0 && errno == EINTR);
+  (void)close(pipefd[0]);
+  if (n > 0) {
+    int wait_status;
+    while (waitpid(pid, &wait_status, 0) < 0 && errno == EINTR) { }
+    return HA_ERR_IO;
+  }
+  slot->pid = pid;
+  slot->state = HA_PROCESS_RUNNING;
+  slot->exit_code = 0;
+  slot->term_signal = 0;
+  slot->stop_deadline_ms = 0u;
+  out_process->slot_index = (uint32_t)i;
+  out_process->generation = slot->generation;
+  return HA_OK;
+}
+
+ha_status_t ha_process_stop(ha_process_supervisor_t *s, ha_process_ref_t ref,
+                            uint64_t now_ms, uint64_t grace_ms) {
+  ha_process_slot_t *slot;
+  if (s == NULL || s->initialized == 0u) return HA_ERR_INVALID_ARGUMENT;
+  slot = resolve_process(s, ref);
+  if (slot == NULL) return HA_ERR_NOT_FOUND;
+  if (slot->state == HA_PROCESS_EXITED) return HA_OK;
+  if (slot->state == HA_PROCESS_STOPPING) return HA_OK;
+  if (kill(slot->pid, SIGTERM) < 0 && errno != ESRCH) return HA_ERR_IO;
+  slot->state = HA_PROCESS_STOPPING;
+  slot->stop_deadline_ms = UINT64_MAX - now_ms < grace_ms ? UINT64_MAX : now_ms + grace_ms;
+  return HA_OK;
+}
+
+ha_status_t ha_process_supervisor_poll(ha_process_supervisor_t *s, uint64_t now_ms,
+                                       size_t *out_reaped_count) {
+  size_t i, reaped = 0u;
+  if (s == NULL || out_reaped_count == NULL || s->initialized == 0u)
+    return HA_ERR_INVALID_ARGUMENT;
+  *out_reaped_count = 0u;
+  for (i = 0u; i < s->capacity; ++i) {
+    ha_process_slot_t *slot = &s->slots[i];
+    int status;
+    pid_t result;
+    if (slot->state != HA_PROCESS_RUNNING && slot->state != HA_PROCESS_STOPPING) continue;
+    if (slot->state == HA_PROCESS_STOPPING && now_ms >= slot->stop_deadline_ms) {
+      if (kill(slot->pid, SIGKILL) < 0 && errno != ESRCH) return HA_ERR_IO;
+      slot->stop_deadline_ms = UINT64_MAX;
+    }
+    do { result = waitpid(slot->pid, &status, WNOHANG); } while (result < 0 && errno == EINTR);
+    if (result == 0) continue;
+    if (result < 0) {
+      if (errno == ECHILD) { slot->state = HA_PROCESS_EXITED; slot->term_signal = 0; slot->exit_code = -1; reaped++; continue; }
+      return HA_ERR_IO;
+    }
+    if (WIFEXITED(status)) { slot->exit_code = WEXITSTATUS(status); slot->term_signal = 0; }
+    else if (WIFSIGNALED(status)) { slot->exit_code = -1; slot->term_signal = WTERMSIG(status); }
+    else continue;
+    slot->state = HA_PROCESS_EXITED;
+    slot->pid = (pid_t)-1;
+    slot->stop_deadline_ms = 0u;
+    reaped++;
+  }
+  *out_reaped_count = reaped;
+  return HA_OK;
+}
+
+ha_status_t ha_process_get_status(ha_process_supervisor_t *s, ha_process_ref_t ref,
+                                  ha_process_state_t *out_state, int *out_exit_code,
+                                  int *out_term_signal) {
+  ha_process_slot_t *slot;
+  if (s == NULL || out_state == NULL || out_exit_code == NULL || out_term_signal == NULL ||
+      s->initialized == 0u) return HA_ERR_INVALID_ARGUMENT;
+  slot = resolve_process(s, ref);
+  if (slot == NULL) return HA_ERR_NOT_FOUND;
+  *out_state = slot->state;
+  *out_exit_code = slot->exit_code;
+  *out_term_signal = slot->term_signal;
+  return HA_OK;
+}
+
+ha_status_t ha_process_release(ha_process_supervisor_t *s, ha_process_ref_t ref) {
+  ha_process_slot_t *slot;
+  uint32_t generation;
+  if (s == NULL || s->initialized == 0u) return HA_ERR_INVALID_ARGUMENT;
+  slot = resolve_process(s, ref);
+  if (slot == NULL) return HA_ERR_NOT_FOUND;
+  if (slot->state != HA_PROCESS_EXITED) return HA_ERR_BUSY;
+  generation = slot->generation + 1u;
+  if (generation == 0u) generation = 1u;
+  memset(slot, 0, sizeof(*slot));
+  slot->generation = generation;
+  return HA_OK;
+}
