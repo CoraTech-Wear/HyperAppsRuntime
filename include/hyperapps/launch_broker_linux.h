@@ -9,6 +9,18 @@ extern "C" {
 #endif
 
 /*
+ * Create a nonblocking Linux abstract-namespace SOCK_SEQPACKET listener.
+ * name is a 1..100 byte ASCII identifier without a leading NUL or slash.
+ * Abstract sockets have no filesystem permissions: every accepted peer MUST
+ * still be authenticated with SO_PEERCRED before processing any message.
+ * The caller owns and must close *out_listener_fd.
+ */
+HA_API ha_status_t ha_broker_linux_open_control_listener(
+    const char *name,
+    int backlog,
+    int *out_listener_fd);
+
+/*
  * Receive one REGISTER_CHANNEL packet from an already accepted AF_UNIX
  * SOCK_SEQPACKET control connection. The broker UID must be distinct from
  * ordinary_app_uid; same-UID deployments cannot authenticate this boundary.
