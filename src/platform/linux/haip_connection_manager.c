@@ -2,6 +2,7 @@
 #include "hyperapps/haip_connection_manager.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <string.h>
 #include <unistd.h>
@@ -177,6 +178,49 @@ static ha_status_t haip_manager_handle_frame(haip_connection_manager_t *manager,
   status = haip_session_validate_message(&slot->session, &message);
   if (status != HA_OK) return status;
   manager->on_message(manager->callback_context, manager, slot_index, &message);
+  return HA_OK;
+}
+
+ha_status_t haip_connection_manager_adopt_broker_channel(
+    haip_connection_manager_t *manager,
+    int connected_fd,
+    const char *trusted_app_id,
+    size_t *out_slot_index) {
+  size_t i;
+  int status_flags;
+  int descriptor_flags;
+  if (manager == NULL || connected_fd < 0 || out_slot_index == NULL ||
+      !haip_manager_valid_app_id(trusted_app_id) || manager->slots == NULL ||
+      manager->slot_count == 0u) {
+    return HA_ERR_INVALID_ARGUMENT;
+  }
+  for (i = 0u; i < manager->slot_count; ++i) {
+    if (manager->slots[i].fd < 0) break;
+  }
+  if (i == manager->slot_count) return HA_ERR_LIMIT;
+  status_flags = fcntl(connected_fd, F_GETFL, 0);
+  descriptor_flags = fcntl(connected_fd, F_GETFD, 0);
+  if (status_flags < 0 || descriptor_flags < 0 ||
+      fcntl(connected_fd, F_SETFL, status_flags | O_NONBLOCK) < 0 ||
+      fcntl(connected_fd, F_SETFD, descriptor_flags | FD_CLOEXEC) < 0) {
+    return HA_ERR_IO;
+  }
+  {
+    haip_connection_slot_t *slot = &manager->slots[i];
+    slot->fd = connected_fd;
+    slot->tx_active = 0u;
+    memset(&slot->peer, 0, sizeof(slot->peer));
+    memset(slot->trusted_app_id, 0, sizeof(slot->trusted_app_id));
+    memcpy(slot->trusted_app_id, trusted_app_id, strlen(trusted_app_id) + 1u);
+    haip_session_init(&slot->session);
+    if (haip_unix_rx_init(&slot->rx, slot->rx_storage,
+                          slot->rx_capacity, manager->max_frame_size) != HA_OK) {
+      slot->fd = -1;
+      slot->trusted_app_id[0] = '\\0';
+      return HA_ERR_BAD_STATE;
+    }
+  }
+  *out_slot_index = i;
   return HA_OK;
 }
 
