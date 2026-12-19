@@ -1,6 +1,6 @@
 # HyperApps Launch Broker Control Protocol v0.1
 
-**Status:** Protocol design baseline; Linux receive-side transport primitive implemented, daemon integration pending  
+**Status:** Protocol design baseline; Linux abstract listener, peer-authenticated accept, and registration receive primitives implemented; daemon integration pending  
 **Scope:** Linux daemon mode, local AF_UNIX control channel  
 **Related:** `LINUX-LAUNCH-BROKER-v0.1.md`, `APP-IDENTITY-AUTH-v0.1.md`
 
@@ -85,9 +85,9 @@ The daemon MUST handle Broker restart as a new control epoch. Registrations from
 
 ## 8. Current implementation boundary
 
-`include/hyperapps/launch_broker_linux.h` and `src/platform/linux/launch_broker_linux.c` provide a receive-side primitive for an already accepted `AF_UNIX` `SOCK_SEQPACKET` control connection. It verifies `SO_PEERCRED` against an explicitly supplied broker UID/GID, refuses configurations where the broker UID equals the ordinary-app UID, receives one fixed registration record with ancillary data, requires exactly one descriptor, rejects truncation, validates the descriptor as a connected AF_UNIX stream socket, and closes received descriptors on rejection. The unit test covers valid handoff, missing/extra descriptors, and the same-UID fail-closed condition.
+`include/hyperapps/launch_broker_linux.h` and `src/platform/linux/launch_broker_linux.c` provide Linux control-transport primitives: create a nonblocking abstract-namespace `AF_UNIX` `SOCK_SEQPACKET` listener, accept a connection only after checking `SO_PEERCRED` against an explicitly supplied broker UID/GID, and receive a registration packet from an authenticated control FD. The listener has no filesystem permission boundary; peer credentials are therefore mandatory and the listener must not be treated as private by name. The accept/receive functions refuse configurations where the broker UID equals the ordinary-app UID. Registration receive requires one fixed record and exactly one descriptor, rejects truncation, validates the descriptor as a connected AF_UNIX stream socket, and closes received descriptors on rejection. The unit test covers valid handoff, missing/extra descriptors, and the same-UID fail-closed condition.
 
-This is deliberately not a listener, broker-launch implementation, protected installer registry, launch-table/nonce verifier, or lifecycle manager. The caller must provide a control FD whose creation and access policy are already trusted, and must perform the remaining registration checks before calling the connection-manager adoption seam. The primitive does not independently prove that a supplied control FD came from a correctly launched broker.
+The abstract socket name is discoverable and can be pre-bound by another process before daemon startup, causing denial of service; startup must fail closed on bind conflict. This is not a broker-launch implementation, protected installer registry, launch-table/nonce verifier, or lifecycle manager. The caller must provide a control FD whose creation and access policy are already trusted, and must perform the remaining registration checks before calling the connection-manager adoption seam. The primitive does not independently prove that a supplied control FD came from a correctly launched broker.
 
 ## 9. Implementation gate
 
