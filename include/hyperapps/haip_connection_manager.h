@@ -79,6 +79,20 @@ HA_API ha_status_t haip_connection_manager_init(
     haip_connection_message_fn on_message,
     void *callback_context);
 
+/*
+ * Adopt a connected app-side channel whose server-side peer endpoint was
+ * delivered by the authenticated Launch Broker. The caller MUST authenticate
+ * the broker control channel and bind app_id to a verified launch record
+ * before calling this function. This function does not authenticate a broker,
+ * verify package metadata, or establish process-exit revocation.
+ * Ownership of connected_fd transfers to the manager only on HA_OK.
+ */
+HA_API ha_status_t haip_connection_manager_adopt_broker_channel(
+    haip_connection_manager_t *manager,
+    int connected_fd,
+    const char *trusted_app_id,
+    size_t *out_slot_index);
+
 /* Wait for and process one poll cycle. Returns HA_ERR_BUSY on timeout. */
 HA_API ha_status_t haip_connection_manager_poll_once(
     haip_connection_manager_t *manager,

@@ -22,8 +22,11 @@ endif()
 
 set(HA_CORE_SOURCES
   src/core/runtime.c
+  src/core/app_registry.c
+  src/ipc/broker_control.c
   src/service/service.c
   src/client/client.c
+  src/kits/filekit.c
   src/ipc/haip.c
   src/ipc/haip_message.c
   src/ipc/haip_session.c
@@ -45,6 +48,7 @@ if(HA_ENABLE_UNIX_SOCKET)
     src/platform/linux/haip_unix.c
     src/platform/linux/haip_unix_server.c
     src/platform/linux/haip_connection_manager.c
+    src/platform/linux/launch_broker_linux.c
   )
 endif()
 
@@ -81,6 +85,12 @@ if(HA_BUILD_DAEMON)
 endif()
 if(HA_BUILD_TESTS)
   enable_testing()
+  add_executable(ha_broker_control_tests tests/unit/test_broker_control.c)
+  target_link_libraries(ha_broker_control_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-broker-control COMMAND ha_broker_control_tests)
+  add_executable(ha_app_registry_tests tests/unit/test_app_registry.c)
+  target_link_libraries(ha_app_registry_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-app-registry COMMAND ha_app_registry_tests)
   add_executable(ha_runtime_tests tests/unit/test_runtime.c)
   target_link_libraries(ha_runtime_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-core COMMAND ha_runtime_tests)
@@ -92,6 +102,9 @@ if(HA_BUILD_TESTS)
     target_link_libraries(ha_process_supervisor_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-process-supervisor COMMAND ha_process_supervisor_tests)
   endif()
+  add_executable(ha_filekit_tests tests/unit/test_filekit.c)
+  target_link_libraries(ha_filekit_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-filekit COMMAND ha_filekit_tests)
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)
@@ -111,6 +124,9 @@ if(HA_BUILD_TESTS)
     add_executable(ha_haip_connection_manager_tests tests/unit/test_haip_connection_manager.c)
     target_link_libraries(ha_haip_connection_manager_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-connection-manager COMMAND ha_haip_connection_manager_tests)
+    add_executable(ha_launch_broker_linux_tests tests/unit/test_launch_broker_linux.c)
+    target_link_libraries(ha_launch_broker_linux_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-launch-broker-linux COMMAND ha_launch_broker_linux_tests)
     if(HA_BUILD_DAEMON)
       add_executable(ha_daemon_integration_tests tests/integration/test_daemon.c)
       add_test(NAME runtime-daemon-lifecycle
