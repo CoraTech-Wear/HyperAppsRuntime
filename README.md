@@ -26,12 +26,21 @@ HyperVM is planned as an optional WebAssembly execution subsystem. The initial e
 - Versioned status and lifecycle API.
 - Pluggable allocator interface.
 - Bounded host-neutral C Client SDK with request correlation, cancellation, disconnect completion, and owner-thread callback contract.
-- HAIP v0.1 four-byte big-endian length-prefix framing helpers (JSON envelope parsing and socket transport remain pending).
+- HAIP v0.1 four-byte big-endian length-prefix framing helpers.
+- Portable HAIP JSON envelope codec with bounded JSON/depth and UTF-8 validation.
+- Host-supplied trusted-peer session gate with session-ID enforcement.
+- Optional Linux nonblocking Unix Domain Socket stream primitives with incremental partial-frame send/receive and SO_PEERCRED PID/UID/GID retrieval.
+- Optional Unix listener lifecycle API: bind/listen without replacing existing paths, accept nonblocking close-on-exec clients, and inode-checked cleanup.
+- Bounded poll-driven HAIP connection manager with per-client RX/TX buffers, SO_PEERCRED identity resolver, secure-session-ID callback, hello/welcome gate, and request callback dispatch.
+- Host-neutral bounded Service Manager API with shared service instances, reference tracking, synchronous dispatch, and explicit idle reclamation.
+- Optional Linux Process Supervisor with argv-only execution, bounded child slots, graceful-stop escalation, and explicit child reaping.
+- Connection manager tests cover peer identity resolution, handshake, request dispatch, and response framing.
+- Listener tests cover occupied-path preservation, accept flags, peer credentials, normal cleanup, and replacement-path preservation.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The Daemon, Unix Domain Socket transport, HAIP JSON envelope/authentication, app/package manager, service manager, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. HyperVM is also a proposed subsystem; WAMR integration and Wasm execution are not implemented yet. The current Client SDK is transport-injected and does not yet open sockets itself. See the GitHub issues for executable milestones.
+The production Daemon lifecycle, client connect/reconnect lifecycle, persistent installed-app credential registry, service-level authorization, process supervisor, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. HyperVM is also a proposed subsystem; WAMR integration and Wasm execution are not implemented yet. The optional Linux listener and connection manager are low-level building blocks, not a complete production Daemon. The embedding Daemon must provide a trusted peer-identity resolver, a cryptographically secure session-ID generator, set a restrictive process umask, and use a private runtime directory. See the GitHub issues for executable milestones.
 
 ## Build
 
