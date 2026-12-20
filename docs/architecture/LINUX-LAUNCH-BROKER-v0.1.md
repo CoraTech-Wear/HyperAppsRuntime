@@ -116,3 +116,23 @@ exit itself. The process-supervisor owner must call PID revocation when a child
 is reaped; the control-connection owner must revoke the epoch on disconnect.
 Until those call sites and installer-backed launch policy exist, this is a
 lifecycle primitive, not an enabled end-to-end Broker.
+
+## 12. OS randomness and process-exit notification
+
+The Linux platform layer now exposes `ha_secure_random_bytes()`. It uses
+`getrandom()` and falls back to an exact-read `/dev/urandom` path only when
+the syscall is unavailable or denied by the platform policy. Any other failure,
+short read, or device-open failure is returned as an error; there is no
+predictable or weak fallback. Hosts should use this API to create launch
+nonces and must not proceed with a launch binding if nonce generation fails.
+
+The Linux process supervisor also exposes an owner-thread exit callback. It is
+invoked synchronously by `ha_process_supervisor_poll()` after a child is
+reaped (including the ECHILD reconciliation path), with the original PID.
+A host can use that callback to revoke the matching launch-registry records.
+The callback must be short and non-blocking. Broker epoch revocation remains
+the responsibility of the control-connection owner on disconnect.
+
+These pieces provide reusable primitives and a tested callback seam; they do
+not yet instantiate the full daemon-owned Broker, connect Broker disconnect
+events, or authorize app launches from a protected package registry.
