@@ -76,7 +76,7 @@ A connected descriptor proves channel provenance only when the descriptor was de
 
 ## 9. Control protocol baseline
 
-The fixed registration record, ancillary descriptor rules, broker identity policy, lifecycle messages, and acceptance tests are specified in [Broker Control Protocol v0.1](BROKER-CONTROL-PROTOCOL-v0.1.md). The protocol document is a design baseline; no SCM_RIGHTS receiver or authenticated control listener is implemented yet.
+The fixed registration record, ancillary descriptor rules, broker identity policy, lifecycle messages, and acceptance tests are specified in [Broker Control Protocol v0.1](BROKER-CONTROL-PROTOCOL-v0.1.md). The Linux adapter now provides an abstract-namespace SOCK_SEQPACKET listener, peer-credential-checked accept, and a bounded registration receiver that validates exactly one connected AF_UNIX stream descriptor. It rejects unexpected ancillary messages and closes received descriptors on rejected packets. These primitives authenticate only the kernel-reported peer UID/GID; they do not prove that the peer followed the trusted installer/launch workflow.
 
 ## 10. Initial connection-manager integration boundary
 
@@ -99,3 +99,20 @@ The connection-manager unit test covers adoption of a pre-provisioned socket
 pair and confirms that the server-side slot retains the caller-supplied trusted
 identity. It is a plumbing test, not a security test of the broker control
 channel.
+
+## 11. Launch lifecycle registry implementation boundary
+
+The core now provides a caller-owned, fixed-capacity launch registry. A trusted
+host may record an app ID, child PID, nonzero launch nonce, and Broker connection
+epoch only **after** authenticating the Broker launch request and checking the
+installer-backed app policy. The registration matcher compares all four values,
+allows a channel registration only once, and returns the registry-owned trusted
+app ID. Hosts can revoke all records for a reaped child PID or a disconnected
+Broker epoch.
+
+The registry does not generate nonces, authenticate the Broker, verify package
+digests, prove that a PID belongs to a particular executable, or monitor child
+exit itself. The process-supervisor owner must call PID revocation when a child
+is reaped; the control-connection owner must revoke the epoch on disconnect.
+Until those call sites and installer-backed launch policy exist, this is a
+lifecycle primitive, not an enabled end-to-end Broker.
