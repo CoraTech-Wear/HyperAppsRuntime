@@ -3,7 +3,6 @@
 #include <string.h>
 
 static int valid_app_id(const char *app_id) {
-  size_t i;
   size_t length = 0u;
   if (app_id == NULL) return 0;
   while (app_id[length] != '\0') {
@@ -15,7 +14,6 @@ static int valid_app_id(const char *app_id) {
     ++length;
   }
   if (length == 0u) return 0;
-  for (i = length + 1u; i <= HA_BROKER_APP_ID_SIZE; ++i) (void)i;
   return 1;
 }
 
