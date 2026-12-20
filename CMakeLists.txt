@@ -23,6 +23,7 @@ endif()
 set(HA_CORE_SOURCES
   src/core/runtime.c
   src/core/app_registry.c
+  src/core/launch_registry.c
   src/ipc/broker_control.c
   src/service/service.c
   src/client/client.c
@@ -88,6 +89,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_broker_control_tests tests/unit/test_broker_control.c)
   target_link_libraries(ha_broker_control_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-broker-control COMMAND ha_broker_control_tests)
+  add_executable(ha_launch_registry_tests tests/unit/test_launch_registry.c)
+  target_link_libraries(ha_launch_registry_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-launch-registry COMMAND ha_launch_registry_tests)
   add_executable(ha_app_registry_tests tests/unit/test_app_registry.c)
   target_link_libraries(ha_app_registry_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-app-registry COMMAND ha_app_registry_tests)
