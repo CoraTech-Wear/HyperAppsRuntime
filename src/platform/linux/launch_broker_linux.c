@@ -74,8 +74,14 @@ static void close_received_fds(struct msghdr *message) {
     size_t count;
     size_t i;
     int *fds;
-    if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS ||
-        header->cmsg_len < CMSG_LEN(0u)) continue;
+    if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS) {
+      unexpected_control = 1;
+      continue;
+    }
+    if (header->cmsg_len < CMSG_LEN(0u)) {
+      close_received_fds(&message);
+      return HA_ERR_INVALID_ARGUMENT;
+    }
     payload_size = header->cmsg_len - CMSG_LEN(0u);
     count = payload_size / sizeof(int);
     fds = (int *)CMSG_DATA(header);
@@ -153,6 +159,7 @@ ha_status_t ha_broker_linux_receive_registration(
   struct cmsghdr *header;
   int received_fd = -1;
   size_t fd_count = 0u;
+  int unexpected_control = 0;
   ssize_t received;
   ha_status_t status;
 
@@ -204,7 +211,8 @@ ha_status_t ha_broker_linux_receive_registration(
     }
   }
   if ((message.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) != 0 ||
-      (size_t)received != sizeof(record) || fd_count != 1u) {
+      unexpected_control != 0 || (size_t)received != sizeof(record) ||
+      fd_count != 1u) {
     close_received_fds(&message);
     return HA_ERR_INVALID_ARGUMENT;
   }
