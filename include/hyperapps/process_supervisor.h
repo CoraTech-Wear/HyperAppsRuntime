@@ -31,7 +31,7 @@ typedef struct ha_process_slot {
   ha_process_state_t state;
 } ha_process_slot_t;
 
-typedef struct ha_process_supervisor {
+typedef void (*ha_process_exit_callback_t)(pid_t pid, void *context);\n\ntypedef struct ha_process_supervisor {
   ha_process_slot_t *slots;
   size_t capacity;
   uint8_t initialized;
