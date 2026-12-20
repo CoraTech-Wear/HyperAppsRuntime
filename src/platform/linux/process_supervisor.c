@@ -125,9 +125,12 @@ ha_status_t ha_process_supervisor_poll(ha_process_supervisor_t *s, uint64_t now_
     if (WIFEXITED(status)) { slot->exit_code = WEXITSTATUS(status); slot->term_signal = 0; }
     else if (WIFSIGNALED(status)) { slot->exit_code = -1; slot->term_signal = WTERMSIG(status); }
     else continue;
-    slot->state = HA_PROCESS_EXITED;
-    slot->pid = (pid_t)-1;
-    slot->stop_deadline_ms = 0u;
+    { pid_t exited_pid = slot->pid;
+      slot->state = HA_PROCESS_EXITED;
+      slot->pid = (pid_t)-1;
+      slot->stop_deadline_ms = 0u;
+      if (s->exit_callback != NULL) s->exit_callback(exited_pid, s->exit_callback_context);
+    }
     reaped++;
   }
   *out_reaped_count = reaped;
