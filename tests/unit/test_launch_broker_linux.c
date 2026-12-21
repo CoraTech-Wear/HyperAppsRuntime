@@ -125,7 +125,7 @@ int main(void) {
     assert(client >= 0);
     memset(&address, 0, sizeof(address));
     address.sun_family = AF_UNIX;
-    address.sun_path[0] = '\\0';
+    address.sun_path[0] = '\0';
     memcpy(address.sun_path + 1u, "ha.broker.test", 14u);
     address_length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 15u);
     assert(connect(client, (struct sockaddr *)&address, address_length) == 0);
