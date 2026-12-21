@@ -21,6 +21,7 @@ int main(void) {
   uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE] = {9u};
   ha_process_state_t state;
   int exit_code, term_signal;
+  pid_t original_pid;
   size_t reaped;
   char *args[] = {"/bin/sleep", "30", NULL};
 
@@ -30,7 +31,8 @@ int main(void) {
   assert(ha_process_start(&supervisor, "/bin/sleep", args, &process) == HA_OK);
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_OK);
   assert(state == HA_PROCESS_RUNNING);
-  assert(ha_launch_registry_record(&registry, "org.example.test", (uint32_t)slots[process.slot_index].pid, nonce, 1u) == HA_OK);
+  original_pid = slots[process.slot_index].pid;
+  assert(ha_launch_registry_record(&registry, "org.example.test", (uint32_t)original_pid, nonce, 1u) == HA_OK);
   assert(ha_process_stop(&supervisor, process, 100u, 1000u) == HA_OK);
   assert(ha_process_stop(&supervisor, process, 101u, 1000u) == HA_OK);
   for (unsigned i = 0u; i < 50u; ++i) {
@@ -40,7 +42,7 @@ int main(void) {
   }
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_OK);
   assert(state == HA_PROCESS_EXITED);
-  assert(ha_launch_registry_revoke_pid(&registry, (uint32_t)slots[process.slot_index].pid) == 0u);
+  assert(ha_launch_registry_revoke_pid(&registry, (uint32_t)original_pid) == 0u);
   assert(term_signal != 0 || exit_code >= 0);
   assert(ha_process_release(&supervisor, process) == HA_OK);
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_ERR_NOT_FOUND);
