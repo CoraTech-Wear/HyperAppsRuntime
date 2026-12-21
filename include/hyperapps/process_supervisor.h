@@ -31,9 +31,13 @@ typedef struct ha_process_slot {
   ha_process_state_t state;
 } ha_process_slot_t;
 
-typedef void (*ha_process_exit_callback_t)(pid_t pid, void *context);\n\ntypedef struct ha_process_supervisor {
+typedef void (*ha_process_exit_callback_t)(pid_t pid, void *context);
+
+typedef struct ha_process_supervisor {
   ha_process_slot_t *slots;
   size_t capacity;
+  ha_process_exit_callback_t exit_callback;
+  void *exit_callback_context;
   uint8_t initialized;
 } ha_process_supervisor_t;
 
@@ -42,6 +46,12 @@ HA_API ha_status_t ha_process_supervisor_init(
     ha_process_supervisor_t *supervisor,
     ha_process_slot_t *slots,
     size_t capacity);
+
+/* Register a short, non-blocking callback invoked synchronously after reap. */
+HA_API ha_status_t ha_process_supervisor_set_exit_callback(
+    ha_process_supervisor_t *supervisor,
+    ha_process_exit_callback_t callback,
+    void *context);
 
 /*
  * Start an absolute executable path with an argv vector. No shell is involved.
