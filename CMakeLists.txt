@@ -38,7 +38,10 @@ if(HA_ENABLE_PROCESS_MANAGER AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(HA_ENABLE_PROCESS_MANAGER)
-  list(APPEND HA_CORE_SOURCES src/platform/linux/process_supervisor.c)
+  list(APPEND HA_CORE_SOURCES
+    src/platform/linux/process_supervisor.c
+    src/platform/linux/secure_random.c
+  )
 endif()
 
 if(HA_ENABLE_UNIX_SOCKET)
