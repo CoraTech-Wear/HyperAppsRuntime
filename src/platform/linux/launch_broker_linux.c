@@ -10,21 +10,19 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-
 static int valid_control_name(const char *name, size_t *out_length) {
   size_t length = 0u;
   if (name == NULL || out_length == NULL) return 0;
-  while (name[length] != '\\0') {
+  while (length <= 100u && name[length] != '\0') {
     unsigned char ch = (unsigned char)name[length];
-    if (length >= 100u ||
-        !((ch >= (unsigned char)'a' && ch <= (unsigned char)'z') ||
+    if (!((ch >= (unsigned char)'a' && ch <= (unsigned char)'z') ||
           (ch >= (unsigned char)'A' && ch <= (unsigned char)'Z') ||
           (ch >= (unsigned char)'0' && ch <= (unsigned char)'9') ||
           ch == (unsigned char)'_' || ch == (unsigned char)'-' ||
           ch == (unsigned char)'.')) return 0;
     ++length;
   }
-  if (length == 0u) return 0;
+  if (length == 0u || length > 100u) return 0;
   *out_length = length;
   return 1;
 }
@@ -53,10 +51,9 @@ ha_status_t ha_broker_linux_open_control_listener(
   }
   memset(&address, 0, sizeof(address));
   address.sun_family = AF_UNIX;
-  address.sun_path[0] = '\\0';
+  address.sun_path[0] = '\0';
   memcpy(address.sun_path + 1u, name, name_length);
-  address_length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) +
-                               1u + name_length);
+  address_length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1u + name_length);
   if (bind(fd, (struct sockaddr *)&address, address_length) < 0 ||
       listen(fd, backlog) < 0) {
     (void)close(fd);
@@ -74,14 +71,8 @@ static void close_received_fds(struct msghdr *message) {
     size_t count;
     size_t i;
     int *fds;
-    if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS) {
-      unexpected_control = 1;
-      continue;
-    }
-    if (header->cmsg_len < CMSG_LEN(0u)) {
-      close_received_fds(&message);
-      return HA_ERR_INVALID_ARGUMENT;
-    }
+    if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS ||
+        header->cmsg_len < CMSG_LEN(0u)) continue;
     payload_size = header->cmsg_len - CMSG_LEN(0u);
     count = payload_size / sizeof(int);
     fds = (int *)CMSG_DATA(header);
@@ -107,7 +98,6 @@ static ha_status_t validate_channel_fd(int fd) {
   return HA_OK;
 }
 
-
 ha_status_t ha_broker_linux_accept_control(
     int listener_fd, uid_t trusted_broker_uid, gid_t trusted_broker_gid,
     uid_t ordinary_app_uid, int *out_control_fd) {
@@ -116,8 +106,7 @@ ha_status_t ha_broker_linux_accept_control(
   int listener_type = 0;
   socklen_t listener_type_size = (socklen_t)sizeof(listener_type);
   int fd;
-  if (listener_fd < 0 || out_control_fd == NULL)
-    return HA_ERR_INVALID_ARGUMENT;
+  if (listener_fd < 0 || out_control_fd == NULL) return HA_ERR_INVALID_ARGUMENT;
   *out_control_fd = -1;
   if (trusted_broker_uid == ordinary_app_uid) return HA_ERR_PERMISSION;
   if (getsockopt(listener_fd, SOL_SOCKET, SO_TYPE, &listener_type,
@@ -139,11 +128,8 @@ ha_status_t ha_broker_linux_accept_control(
 }
 
 ha_status_t ha_broker_linux_receive_registration(
-    int control_fd,
-    uid_t trusted_broker_uid,
-    gid_t trusted_broker_gid,
-    uid_t ordinary_app_uid,
-    ha_broker_registration_t *out_registration,
+    int control_fd, uid_t trusted_broker_uid, gid_t trusted_broker_gid,
+    uid_t ordinary_app_uid, ha_broker_registration_t *out_registration,
     int *out_channel_fd) {
   struct ucred credentials;
   socklen_t credentials_size = (socklen_t)sizeof(credentials);
@@ -196,12 +182,18 @@ ha_status_t ha_broker_linux_receive_registration(
     size_t count;
     size_t i;
     int *fds;
-    if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS ||
-        header->cmsg_len < CMSG_LEN(0u)) continue;
+    if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS) {
+      unexpected_control = 1;
+      continue;
+    }
+    if (header->cmsg_len < CMSG_LEN(0u)) {
+      unexpected_control = 1;
+      continue;
+    }
     payload_size = header->cmsg_len - CMSG_LEN(0u);
     if ((payload_size % sizeof(int)) != 0u) {
-      close_received_fds(&message);
-      return HA_ERR_INVALID_ARGUMENT;
+      unexpected_control = 1;
+      continue;
     }
     count = payload_size / sizeof(int);
     fds = (int *)CMSG_DATA(header);
@@ -219,12 +211,12 @@ ha_status_t ha_broker_linux_receive_registration(
 
   status = ha_broker_registration_decode(record, sizeof(record), out_registration);
   if (status != HA_OK) {
-    (void)close(received_fd);
+    close_received_fds(&message);
     return status;
   }
   status = validate_channel_fd(received_fd);
   if (status != HA_OK) {
-    (void)close(received_fd);
+    close_received_fds(&message);
     memset(out_registration, 0, sizeof(*out_registration));
     return status;
   }
