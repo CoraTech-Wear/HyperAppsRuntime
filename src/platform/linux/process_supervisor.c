@@ -34,7 +34,17 @@ ha_status_t ha_process_supervisor_init(ha_process_supervisor_t *s,
   return HA_OK;
 }
 
-ha_status_t ha_process_supervisor_set_exit_callback(ha_process_supervisor_t *s,\n                                                        ha_process_exit_callback_t callback,\n                                                        void *context) {\n  if (s == NULL || s->initialized == 0u) return HA_ERR_INVALID_ARGUMENT;\n  s->exit_callback = callback;\n  s->exit_callback_context = context;\n  return HA_OK;\n}\n\nha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
+ha_status_t ha_process_supervisor_set_exit_callback(
+    ha_process_supervisor_t *s,
+    ha_process_exit_callback_t callback,
+    void *context) {
+  if (s == NULL || s->initialized == 0u) return HA_ERR_INVALID_ARGUMENT;
+  s->exit_callback = callback;
+  s->exit_callback_context = context;
+  return HA_OK;
+}
+
+ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
                              char *const argv[], ha_process_ref_t *out_process) {
   struct stat info;
   size_t i;
@@ -119,19 +129,29 @@ ha_status_t ha_process_supervisor_poll(ha_process_supervisor_t *s, uint64_t now_
     do { result = waitpid(slot->pid, &status, WNOHANG); } while (result < 0 && errno == EINTR);
     if (result == 0) continue;
     if (result < 0) {
-      if (errno == ECHILD) { pid_t exited_pid = slot->pid; slot->state = HA_PROCESS_EXITED; slot->term_signal = 0; slot->exit_code = -1; slot->pid = (pid_t)-1; if (s->exit_callback != NULL) s->exit_callback(exited_pid, s->exit_callback_context); reaped++; continue; }
+      if (errno == ECHILD) {
+        pid_t exited_pid = slot->pid;
+        slot->state = HA_PROCESS_EXITED;
+        slot->term_signal = 0;
+        slot->exit_code = -1;
+        slot->pid = (pid_t)-1;
+        if (s->exit_callback != NULL) s->exit_callback(exited_pid, s->exit_callback_context);
+        ++reaped;
+        continue;
+      }
       return HA_ERR_IO;
     }
     if (WIFEXITED(status)) { slot->exit_code = WEXITSTATUS(status); slot->term_signal = 0; }
     else if (WIFSIGNALED(status)) { slot->exit_code = -1; slot->term_signal = WTERMSIG(status); }
     else continue;
-    { pid_t exited_pid = slot->pid;
+    {
+      pid_t exited_pid = slot->pid;
       slot->state = HA_PROCESS_EXITED;
       slot->pid = (pid_t)-1;
       slot->stop_deadline_ms = 0u;
       if (s->exit_callback != NULL) s->exit_callback(exited_pid, s->exit_callback_context);
     }
-    reaped++;
+    ++reaped;
   }
   *out_reaped_count = reaped;
   return HA_OK;
