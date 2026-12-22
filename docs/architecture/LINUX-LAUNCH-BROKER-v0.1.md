@@ -136,3 +136,24 @@ the responsibility of the control-connection owner on disconnect.
 These pieces provide reusable primitives and a tested callback seam; they do
 not yet instantiate the full daemon-owned Broker, connect Broker disconnect
 events, or authorize app launches from a protected package registry.
+
+
+## 13. Connection-manager launch binding and revocation
+
+Broker-adopted connection slots can now retain the verified launch tuple
+(app ID, child PID, launch nonce, and Broker epoch) through
+`haip_connection_manager_adopt_broker_launch_channel()`. The connection
+manager exposes two owner-thread revocation operations:
+`haip_connection_manager_revoke_broker_epoch()` closes every channel from a
+disconnected Broker epoch, while
+`haip_connection_manager_revoke_broker_child()` closes channels belonging to
+a reaped child PID. Closing a slot also clears the stored launch metadata and
+session state.
+
+The older `haip_connection_manager_adopt_broker_channel()` remains as a
+compatibility plumbing API but creates an untracked broker channel; it must not
+be used by a security-enabled Broker integration. These APIs provide the
+connection-side revocation seam. The daemon still needs to own the authenticated
+Broker control connection and call epoch revocation on disconnect, and wire the
+process-supervisor exit callback to child revocation. This does not enable
+Broker mode by itself.
