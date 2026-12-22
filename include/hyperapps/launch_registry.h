@@ -1,0 +1,58 @@
+#ifndef HYPERAPPS_LAUNCH_REGISTRY_H
+#define HYPERAPPS_LAUNCH_REGISTRY_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "hyperapps/broker_control.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ha_launch_entry {
+  char app_id[HA_BROKER_APP_ID_SIZE + 1u];
+  uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE];
+  uint32_t child_pid;
+  uint64_t broker_epoch;
+  uint8_t active;
+  uint8_t channel_registered;
+} ha_launch_entry_t;
+
+typedef struct ha_launch_registry {
+  ha_launch_entry_t *entries;
+  size_t capacity;
+  uint8_t initialized;
+} ha_launch_registry_t;
+
+/* Caller owns storage. All operations are owner-thread-only. */
+HA_API ha_status_t ha_launch_registry_init(ha_launch_registry_t *registry,
+                                            ha_launch_entry_t *entries,
+                                            size_t capacity);
+
+/*
+ * Record a launch only after the trusted Broker has authenticated the launch
+ * request and the installer-backed app policy has been checked. This API does
+ * not perform those checks or generate the nonce.
+ */
+HA_API ha_status_t ha_launch_registry_record(ha_launch_registry_t *registry,
+                                              const char *app_id,
+                                              uint32_t child_pid,
+                                              const uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE],
+                                              uint64_t broker_epoch);
+
+/* Match one registration to a previously recorded launch, exactly once. */
+HA_API ha_status_t ha_launch_registry_match(ha_launch_registry_t *registry,
+                                             const ha_broker_registration_t *registration,
+                                             uint64_t broker_epoch,
+                                             const char **out_trusted_app_id);
+
+/* Revoke all launch records for an exited child or a disconnected Broker epoch. */
+HA_API size_t ha_launch_registry_revoke_pid(ha_launch_registry_t *registry,
+                                             uint32_t child_pid);
+HA_API size_t ha_launch_registry_revoke_epoch(ha_launch_registry_t *registry,
+                                               uint64_t broker_epoch);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

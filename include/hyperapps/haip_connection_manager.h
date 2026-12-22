@@ -6,6 +6,7 @@
 #include "hyperapps/haip_session.h"
 #include "hyperapps/haip_unix.h"
 #include "hyperapps/haip_unix_server.h"
+#include "hyperapps/broker_control.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,6 +18,10 @@ typedef struct haip_connection_slot {
   int fd;
   haip_unix_peer_credentials_t peer;
   char trusted_app_id[HAIP_APP_ID_MAX + 1u];
+  uint32_t broker_child_pid;
+  uint64_t broker_epoch;
+  uint8_t broker_launch_nonce[HA_BROKER_LAUNCH_NONCE_SIZE];
+  uint8_t broker_managed;
   haip_session_t session;
   haip_unix_rx_t rx;
   haip_unix_tx_t tx;
@@ -78,6 +83,42 @@ HA_API ha_status_t haip_connection_manager_init(
     haip_session_id_fn generate_session_id,
     haip_connection_message_fn on_message,
     void *callback_context);
+
+/*
+ * Adopt a connected app-side channel whose server-side peer endpoint was
+ * delivered by the authenticated Launch Broker. The caller MUST authenticate
+ * the broker control channel and bind app_id to a verified launch record
+ * before calling this function. This function does not authenticate a broker,
+ * verify package metadata, or establish process-exit revocation.
+ * Ownership of connected_fd transfers to the manager only on HA_OK.
+ */
+HA_API ha_status_t haip_connection_manager_adopt_broker_channel(
+    haip_connection_manager_t *manager,
+    int connected_fd,
+    const char *trusted_app_id,
+    size_t *out_slot_index);
+
+/*
+ * Adopt a channel bound to one verified Broker launch instance. The caller
+ * must authenticate the Broker and validate the launch record before calling.
+ * The manager retains the PID/nonce/epoch tuple for deterministic revocation.
+ */
+HA_API ha_status_t haip_connection_manager_adopt_broker_launch_channel(
+    haip_connection_manager_t *manager,
+    int connected_fd,
+    const char *trusted_app_id,
+    uint32_t child_pid,
+    const uint8_t launch_nonce[HA_BROKER_LAUNCH_NONCE_SIZE],
+    uint64_t broker_epoch,
+    size_t *out_slot_index);
+
+/* Revoke all channels belonging to a disconnected Broker epoch or exited child. */
+HA_API size_t haip_connection_manager_revoke_broker_epoch(
+    haip_connection_manager_t *manager,
+    uint64_t broker_epoch);
+HA_API size_t haip_connection_manager_revoke_broker_child(
+    haip_connection_manager_t *manager,
+    uint32_t child_pid);
 
 /* Wait for and process one poll cycle. Returns HA_ERR_BUSY on timeout. */
 HA_API ha_status_t haip_connection_manager_poll_once(

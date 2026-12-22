@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -103,6 +104,8 @@ int main(void) {
   haip_message_t message;
   haip_message_t received;
   int client_fd;
+  int broker_pair[2];
+  size_t adopted_slot = SIZE_MAX;
   mode_t old_mask;
 
   memset(&context, 0, sizeof(context));
@@ -155,6 +158,39 @@ int main(void) {
   assert(received.session_id == message.session_id);
 
   haip_connection_manager_close_all(&manager);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, broker_pair) == 0);
+  {
+    uint8_t launch_nonce[HA_BROKER_LAUNCH_NONCE_SIZE] = {0xA5u};
+    assert(haip_connection_manager_adopt_broker_launch_channel(
+        &manager, broker_pair[0], "broker.test", 4321u, launch_nonce, 77u,
+        &adopted_slot) == HA_OK);
+    assert(adopted_slot == 0u);
+    assert(strcmp(slot.trusted_app_id, "broker.test") == 0);
+    assert(slot.fd == broker_pair[0]);
+    assert(slot.broker_managed == 1u);
+    assert(slot.broker_child_pid == 4321u);
+    assert(slot.broker_epoch == 77u);
+    assert(memcmp(slot.broker_launch_nonce, launch_nonce, sizeof(launch_nonce)) == 0);
+    assert(haip_connection_manager_revoke_broker_epoch(&manager, 76u) == 0u);
+    assert(haip_connection_manager_revoke_broker_epoch(&manager, 77u) == 1u);
+    assert(slot.fd == -1);
+    {
+      char byte;
+      assert(read(broker_pair[1], &byte, 1u) == 0);
+    }
+    assert(close(broker_pair[1]) == 0);
+  }
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, broker_pair) == 0);
+  {
+    uint8_t launch_nonce[HA_BROKER_LAUNCH_NONCE_SIZE] = {0x5Au};
+    assert(haip_connection_manager_adopt_broker_launch_channel(
+        &manager, broker_pair[0], "broker.test", 4322u, launch_nonce, 78u,
+        &adopted_slot) == HA_OK);
+    assert(haip_connection_manager_revoke_broker_child(&manager, 4321u) == 0u);
+    assert(haip_connection_manager_revoke_broker_child(&manager, 4322u) == 1u);
+    assert(slot.fd == -1);
+    assert(close(broker_pair[1]) == 0);
+  }
   assert(close(client_fd) == 0);
   assert(haip_unix_server_close(&server) == HA_OK);
   puts("HAIP connection manager tests passed");

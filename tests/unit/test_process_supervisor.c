@@ -1,24 +1,38 @@
 #define _POSIX_C_SOURCE 200809L
 #include "hyperapps/process_supervisor.h"
+#include "hyperapps/launch_registry.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
+static void revoke_launch_on_exit(pid_t pid, void *context) {
+  ha_launch_registry_t *registry = (ha_launch_registry_t *)context;
+  assert(ha_launch_registry_revoke_pid(registry, (uint32_t)pid) == 1u);
+}
+
 int main(void) {
   ha_process_supervisor_t supervisor;
   ha_process_slot_t slots[2];
   ha_process_ref_t process;
+  ha_launch_registry_t registry;
+  ha_launch_entry_t launch_entries[2];
+  uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE] = {9u};
   ha_process_state_t state;
   int exit_code, term_signal;
+  pid_t original_pid;
   size_t reaped;
   char *args[] = {"/bin/sleep", "30", NULL};
 
   assert(ha_process_supervisor_init(&supervisor, slots, 2u) == HA_OK);
+  assert(ha_launch_registry_init(&registry, launch_entries, 2u) == HA_OK);
+  assert(ha_process_supervisor_set_exit_callback(&supervisor, revoke_launch_on_exit, &registry) == HA_OK);
   assert(ha_process_start(&supervisor, "/bin/sleep", args, &process) == HA_OK);
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_OK);
   assert(state == HA_PROCESS_RUNNING);
+  original_pid = slots[process.slot_index].pid;
+  assert(ha_launch_registry_record(&registry, "org.example.test", (uint32_t)original_pid, nonce, 1u) == HA_OK);
   assert(ha_process_stop(&supervisor, process, 100u, 1000u) == HA_OK);
   assert(ha_process_stop(&supervisor, process, 101u, 1000u) == HA_OK);
   for (unsigned i = 0u; i < 50u; ++i) {
@@ -28,6 +42,7 @@ int main(void) {
   }
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_OK);
   assert(state == HA_PROCESS_EXITED);
+  assert(ha_launch_registry_revoke_pid(&registry, (uint32_t)original_pid) == 0u);
   assert(term_signal != 0 || exit_code >= 0);
   assert(ha_process_release(&supervisor, process) == HA_OK);
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_ERR_NOT_FOUND);
