@@ -4,10 +4,10 @@
 
 static int router_valid_identifier(const char *value, size_t maximum) {
     size_t i;
-    if (value == NULL || value[0] == '\\0') {
+    if (value == NULL || value[0] == '\0') {
         return 0;
     }
-    for (i = 0u; i <= maximum && value[i] != '\\0'; ++i) {
+    for (i = 0u; i <= maximum && value[i] != '\0'; ++i) {
         unsigned char ch = (unsigned char)value[i];
         if (!((ch >= (unsigned char)'a' && ch <= (unsigned char)'z') ||
               (ch >= (unsigned char)'A' && ch <= (unsigned char)'Z') ||
