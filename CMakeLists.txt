@@ -27,6 +27,7 @@ set(HA_CORE_SOURCES
   src/ipc/broker_control.c
   src/service/service.c
   src/service/router.c
+  src/service/policy.c
   src/client/client.c
   src/kits/filekit.c
   src/ipc/haip.c
@@ -111,6 +112,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_router_tests tests/unit/test_router.c)
   target_link_libraries(ha_router_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-router COMMAND ha_router_tests)
+  add_executable(ha_service_policy_tests tests/unit/test_service_policy.c)
+  target_link_libraries(ha_service_policy_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-service-policy COMMAND ha_service_policy_tests)
   if(HA_ENABLE_PROCESS_MANAGER)
     add_executable(ha_secure_random_tests tests/unit/test_secure_random.c)
     target_link_libraries(ha_secure_random_tests PRIVATE HyperAppsRuntime::Core)
