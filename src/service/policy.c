@@ -1,5 +1,6 @@
 #include "hyperapps/service_policy.h"
 
+#include <stdint.h>
 #include <string.h>
 
 static int policy_valid_id(const char *value) {
@@ -30,7 +31,8 @@ static size_t policy_find(const ha_service_policy_t *policy,
 ha_status_t ha_service_policy_init(ha_service_policy_t *policy,
                                    ha_service_permission_t *permissions,
                                    size_t capacity) {
-  if (policy == NULL || permissions == NULL || capacity == 0u) {
+  if (policy == NULL || permissions == NULL || capacity == 0u ||
+      capacity > SIZE_MAX / sizeof(*permissions)) {
     return HA_ERR_INVALID_ARGUMENT;
   }
   memset(policy, 0, sizeof(*policy));
