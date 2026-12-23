@@ -2,6 +2,24 @@
 
 #include <string.h>
 
+static int router_valid_identifier(const char *value, size_t maximum) {
+    size_t i;
+    if (value == NULL || value[0] == '\\0') {
+        return 0;
+    }
+    for (i = 0u; i <= maximum && value[i] != '\\0'; ++i) {
+        unsigned char ch = (unsigned char)value[i];
+        if (!((ch >= (unsigned char)'a' && ch <= (unsigned char)'z') ||
+              (ch >= (unsigned char)'A' && ch <= (unsigned char)'Z') ||
+              (ch >= (unsigned char)'0' && ch <= (unsigned char)'9') ||
+              ch == (unsigned char)'_' || ch == (unsigned char)'.' ||
+              ch == (unsigned char)'-')) {
+            return 0;
+        }
+    }
+    return i > 0u && i <= maximum;
+}
+
 ha_status_t ha_service_router_init(
     ha_service_router_t *router,
     ha_service_manager_t *manager,
@@ -38,7 +56,10 @@ ha_status_t ha_service_router_dispatch(
         router->manager == NULL || authenticated_app_id == NULL ||
         service_id == NULL || method == NULL || request_json == NULL ||
         response_json == NULL || response_capacity == 0u ||
-        out_response_size == NULL) {
+        out_response_size == NULL ||
+        !router_valid_identifier(authenticated_app_id, HA_SERVICE_APP_ID_MAX) ||
+        !router_valid_identifier(service_id, HA_SERVICE_ID_MAX) ||
+        !router_valid_identifier(method, HA_SERVICE_ID_MAX)) {
         return HA_ERR_INVALID_ARGUMENT;
     }
 
