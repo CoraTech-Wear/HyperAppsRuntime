@@ -373,7 +373,7 @@ int main(int argc, char **argv) {
       ha_status_t collect_status = ha_service_collect_idle(
           &service_manager, monotonic_time_ms(), &stopped_count);
       if (collect_status != HA_OK) {
-        (void)fprintf(stderr, "runtime: service idle collection failed (%d)\\n", collect_status);
+        (void)fprintf(stderr, "runtime: service idle collection failed (%d)\n", collect_status);
       }
     }
     if (status != HA_OK && status != HA_ERR_BUSY) {
