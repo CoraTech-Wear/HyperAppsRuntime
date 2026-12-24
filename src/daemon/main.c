@@ -267,7 +267,7 @@ static void on_client_message(void *context,
     reply.type = HAIP_MSG_ERROR;
     written = snprintf(g_error_buffers[slot_index],
                        sizeof(g_error_buffers[slot_index]),
-                       "{\\"status\\":%ld}", (long)status);
+                       "{\"status\":%ld}", (long)status);
     if (written < 0 || (size_t)written >= sizeof(g_error_buffers[slot_index])) return;
     reply.data_json = g_error_buffers[slot_index];
     reply.data_json_size = (size_t)written;
