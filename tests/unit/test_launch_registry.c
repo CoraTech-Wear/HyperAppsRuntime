@@ -11,6 +11,8 @@ int main(void) {
   const char *trusted = NULL;
   memset(&registration, 0, sizeof(registration));
   assert(ha_launch_registry_init(&registry, entries, 2u) == HA_OK);
+  assert(ha_launch_registry_init(&registry, entries,
+      SIZE_MAX / sizeof(entries[0]) + 1u) == HA_ERR_INVALID_ARGUMENT);
   assert(ha_launch_registry_record(&registry, "reader.app", 42u, nonce, 7u) == HA_OK);
   memcpy(registration.app_id, "reader.app", sizeof("reader.app"));
   registration.child_pid = 42u;
