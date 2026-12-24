@@ -18,6 +18,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #define DAEMON_MAX_CLIENTS 4u
@@ -41,6 +42,13 @@ typedef struct daemon_options {
   char runtime_root[DAEMON_PATH_CAPACITY];
   char socket_path[DAEMON_PATH_CAPACITY];
 } daemon_options_t;
+
+static uint64_t monotonic_time_ms(void) {
+  struct timespec value;
+  if (clock_gettime(CLOCK_MONOTONIC, &value) != 0 || value.tv_sec < 0) return 0u;
+  return (uint64_t)value.tv_sec * UINT64_C(1000) +
+         (uint64_t)value.tv_nsec / UINT64_C(1000000);
+}
 
 static void request_stop(int signal_number) {
   (void)signal_number;
@@ -242,7 +250,7 @@ static void on_client_message(void *context,
     }
     status = ha_service_router_dispatch(service_context->router,
         slot->trusted_app_id, message->service_id, message->method,
-        request_json, request_size, 0u,
+        request_json, request_size, monotonic_time_ms(),
         g_response_buffers[slot_index], sizeof(g_response_buffers[slot_index]),
         &response_size);
     if (status == HA_OK) {
@@ -360,6 +368,14 @@ int main(int argc, char **argv) {
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
     status = haip_connection_manager_poll_once(&connections, 250);
+    {
+      size_t stopped_count = 0u;
+      ha_status_t collect_status = ha_service_collect_idle(
+          &service_manager, monotonic_time_ms(), &stopped_count);
+      if (collect_status != HA_OK) {
+        (void)fprintf(stderr, "runtime: service idle collection failed (%d)\\n", collect_status);
+      }
+    }
     if (status != HA_OK && status != HA_ERR_BUSY) {
       (void)fprintf(stderr, "runtime: IPC poll failed (%d)\n", status);
       exit_code = EXIT_FAILURE;
