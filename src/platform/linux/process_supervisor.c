@@ -23,7 +23,8 @@ static ha_process_slot_t *resolve_process(ha_process_supervisor_t *s, ha_process
 ha_status_t ha_process_supervisor_init(ha_process_supervisor_t *s,
                                        ha_process_slot_t *slots, size_t capacity) {
   size_t i;
-  if (s == NULL || slots == NULL || capacity == 0u || capacity > (size_t)UINT32_MAX)
+  if (s == NULL || slots == NULL || capacity == 0u || capacity > (size_t)UINT32_MAX ||
+      capacity > SIZE_MAX / sizeof(*slots))
     return HA_ERR_INVALID_ARGUMENT;
   memset(s, 0, sizeof(*s));
   memset(slots, 0, capacity * sizeof(*slots));
@@ -82,8 +83,9 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
   (void)close(pipefd[1]);
   do { n = read(pipefd[0], &child_errno, sizeof(child_errno)); } while (n < 0 && errno == EINTR);
   (void)close(pipefd[0]);
-  if (n > 0) {
+  if (n != 0) {
     int wait_status;
+    if (n < 0) (void)kill(pid, SIGKILL);
     while (waitpid(pid, &wait_status, 0) < 0 && errno == EINTR) { }
     return HA_ERR_IO;
   }
