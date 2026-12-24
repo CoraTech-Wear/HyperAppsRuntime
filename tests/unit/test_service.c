@@ -65,6 +65,8 @@ int main(void) {
   descriptor.context = &state;
 
   assert(ha_service_manager_init(&manager, entries, 2u) == HA_OK);
+  assert(ha_service_manager_init(&manager, entries,
+      SIZE_MAX / sizeof(entries[0]) + 1u) == HA_ERR_INVALID_ARGUMENT);
   assert(ha_service_register(&manager, &descriptor) == HA_OK);
   assert(ha_service_register(&manager, &descriptor) == HA_ERR_BUSY);
   assert(ha_service_acquire(&manager, "filesystem", 1000u, &first) == HA_OK);
