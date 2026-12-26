@@ -26,6 +26,8 @@ int main(void) {
   char *args[] = {"/bin/sleep", "30", NULL};
 
   assert(ha_process_supervisor_init(&supervisor, slots, 2u) == HA_OK);
+  assert(ha_process_supervisor_init(&supervisor, slots,
+      SIZE_MAX / sizeof(slots[0]) + 1u) == HA_ERR_INVALID_ARGUMENT);
   assert(ha_launch_registry_init(&registry, launch_entries, 2u) == HA_OK);
   assert(ha_process_supervisor_set_exit_callback(&supervisor, revoke_launch_on_exit, &registry) == HA_OK);
   assert(ha_process_start(&supervisor, "/bin/sleep", args, &process) == HA_OK);

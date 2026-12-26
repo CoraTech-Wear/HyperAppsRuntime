@@ -39,7 +39,8 @@ ha_status_t ha_service_manager_init(ha_service_manager_t *manager,
                                     size_t capacity) {
   size_t i;
   if (manager == NULL || entries == NULL || capacity == 0u ||
-      capacity > (size_t)UINT32_MAX) return HA_ERR_INVALID_ARGUMENT;
+      capacity > (size_t)UINT32_MAX ||
+      capacity > SIZE_MAX / sizeof(*entries)) return HA_ERR_INVALID_ARGUMENT;
   memset(manager, 0, sizeof(*manager));
   memset(entries, 0, capacity * sizeof(*entries));
   for (i = 0u; i < capacity; ++i) entries[i].generation = 1u;

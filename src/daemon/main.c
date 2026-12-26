@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "hyperapps/runtime.h"
 #include "hyperapps/service.h"
+#include "hyperapps/router.h"
+#include "hyperapps/service_policy.h"
 #include "hyperapps/haip_connection_manager.h"
 
 #include <errno.h>
@@ -16,22 +18,37 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #define DAEMON_MAX_CLIENTS 4u
 #define DAEMON_FRAME_CAPACITY (64u * 1024u)
 #define DAEMON_MAX_FRAME_SIZE (60u * 1024u)
 #define DAEMON_PATH_CAPACITY 512u
+#define DAEMON_PERMISSION_CAPACITY 64u
 
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
 static uint8_t g_rx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
 static char g_tx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
+static char g_response_buffers[DAEMON_MAX_CLIENTS][DAEMON_MAX_FRAME_SIZE];
+static char g_error_buffers[DAEMON_MAX_CLIENTS][64u];
+
+typedef struct daemon_service_context {
+  ha_service_router_t *router;
+} daemon_service_context_t;
 
 typedef struct daemon_options {
   char runtime_root[DAEMON_PATH_CAPACITY];
   char socket_path[DAEMON_PATH_CAPACITY];
 } daemon_options_t;
+
+static uint64_t monotonic_time_ms(void) {
+  struct timespec value;
+  if (clock_gettime(CLOCK_MONOTONIC, &value) != 0 || value.tv_sec < 0) return 0u;
+  return (uint64_t)value.tv_sec * UINT64_C(1000) +
+         (uint64_t)value.tv_nsec / UINT64_C(1000000);
+}
 
 static void request_stop(int signal_number) {
   (void)signal_number;
@@ -203,11 +220,59 @@ static void on_client_message(void *context,
                               haip_connection_manager_t *manager,
                               size_t slot_index,
                               const haip_message_t *message) {
-  (void)context;
-  (void)manager;
-  (void)slot_index;
-  (void)message;
-  /* Request routing is intentionally not enabled before app authorization exists. */
+  daemon_service_context_t *service_context = (daemon_service_context_t *)context;
+  haip_connection_slot_t *slot;
+  haip_message_t reply;
+  ha_status_t status = HA_ERR_NOT_SUPPORTED;
+  size_t response_size = 0u;
+  const char *request_json = "{}";
+  size_t request_size = 2u;
+
+  if (manager == NULL || message == NULL || slot_index >= manager->slot_count ||
+      service_context == NULL || service_context->router == NULL) return;
+  slot = &manager->slots[slot_index];
+  if (slot->fd < 0 || slot->session.state != HAIP_SESSION_AUTHENTICATED) return;
+
+  memset(&reply, 0, sizeof(reply));
+  reply.request_id = message->request_id;
+  reply.session_id = slot->session.session_id;
+
+  if (message->type == HAIP_MSG_PING) {
+    reply.type = HAIP_MSG_PONG;
+    (void)haip_connection_manager_send(manager, slot_index, &reply);
+    return;
+  }
+
+  if (message->type == HAIP_MSG_REQUEST) {
+    if (message->data_json != NULL && message->data_json_size > 0u) {
+      request_json = message->data_json;
+      request_size = message->data_json_size;
+    }
+    status = ha_service_router_dispatch(service_context->router,
+        slot->trusted_app_id, message->service_id, message->method,
+        request_json, request_size, monotonic_time_ms(),
+        g_response_buffers[slot_index], sizeof(g_response_buffers[slot_index]),
+        &response_size);
+    if (status == HA_OK) {
+      reply.type = HAIP_MSG_RESPONSE;
+      reply.data_json = g_response_buffers[slot_index];
+      reply.data_json_size = response_size;
+    }
+  } else if (message->type == HAIP_MSG_CANCEL) {
+    status = HA_ERR_CANCELLED;
+  }
+
+  if (status != HA_OK) {
+    int written;
+    reply.type = HAIP_MSG_ERROR;
+    written = snprintf(g_error_buffers[slot_index],
+                       sizeof(g_error_buffers[slot_index]),
+                       "{\"status\":%ld}", (long)status);
+    if (written < 0 || (size_t)written >= sizeof(g_error_buffers[slot_index])) return;
+    reply.data_json = g_error_buffers[slot_index];
+    reply.data_json_size = (size_t)written;
+  }
+  (void)haip_connection_manager_send(manager, slot_index, &reply);
 }
 
 static int install_signal_handlers(void) {
@@ -226,6 +291,10 @@ int main(int argc, char **argv) {
   ha_runtime_t *runtime = NULL;
   ha_service_manager_t service_manager;
   ha_service_entry_t service_entries[16];
+  ha_service_policy_t service_policy;
+  ha_service_permission_t permission_entries[DAEMON_PERMISSION_CAPACITY];
+  ha_service_router_t service_router;
+  daemon_service_context_t service_context;
   haip_unix_server_t server;
   haip_connection_manager_t connections;
   int lock_fd = -1;
@@ -263,6 +332,13 @@ int main(int argc, char **argv) {
   status = ha_service_manager_init(&service_manager, service_entries,
                                    sizeof(service_entries) / sizeof(service_entries[0]));
   if (status != HA_OK) goto cleanup;
+  status = ha_service_policy_init(&service_policy, permission_entries,
+                                  DAEMON_PERMISSION_CAPACITY);
+  if (status != HA_OK) goto cleanup;
+  status = ha_service_router_init(&service_router, &service_manager,
+                                  ha_service_policy_authorize, &service_policy);
+  if (status != HA_OK) goto cleanup;
+  service_context.router = &service_router;
 
   if (!install_signal_handlers()) {
     (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
@@ -285,13 +361,21 @@ int main(int argc, char **argv) {
   }
   status = haip_connection_manager_init(&connections, &server, g_slots,
       DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
-      resolve_peer_identity, generate_session_id, on_client_message, NULL);
+      resolve_peer_identity, generate_session_id, on_client_message, &service_context);
   if (status != HA_OK) goto cleanup;
   (void)fprintf(stderr, "runtime: started; socket=%s; app registry is not configured, clients are rejected\n",
                 options.socket_path);
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
     status = haip_connection_manager_poll_once(&connections, 250);
+    {
+      size_t stopped_count = 0u;
+      ha_status_t collect_status = ha_service_collect_idle(
+          &service_manager, monotonic_time_ms(), &stopped_count);
+      if (collect_status != HA_OK) {
+        (void)fprintf(stderr, "runtime: service idle collection failed (%d)\n", collect_status);
+      }
+    }
     if (status != HA_OK && status != HA_ERR_BUSY) {
       (void)fprintf(stderr, "runtime: IPC poll failed (%d)\n", status);
       exit_code = EXIT_FAILURE;

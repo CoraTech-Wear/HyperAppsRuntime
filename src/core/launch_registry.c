@@ -20,7 +20,8 @@ static int valid_app_id(const char *app_id) {
 ha_status_t ha_launch_registry_init(ha_launch_registry_t *registry,
                                     ha_launch_entry_t *entries,
                                     size_t capacity) {
-  if (registry == NULL || entries == NULL || capacity == 0u)
+  if (registry == NULL || entries == NULL || capacity == 0u ||
+      capacity > SIZE_MAX / sizeof(*entries))
     return HA_ERR_INVALID_ARGUMENT;
   memset(registry, 0, sizeof(*registry));
   memset(entries, 0, capacity * sizeof(*entries));
