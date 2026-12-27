@@ -5,6 +5,7 @@
 #include "hyperapps/service_policy.h"
 #include "hyperapps/haip_connection_manager.h"
 #include "hyperapps/secure_random.h"
+#include "hyperapps/app_registry.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -27,6 +28,7 @@
 #define DAEMON_MAX_FRAME_SIZE (60u * 1024u)
 #define DAEMON_PATH_CAPACITY 512u
 #define DAEMON_PERMISSION_CAPACITY 64u
+#define DAEMON_APP_REGISTRY_CAPACITY 64u
 
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
@@ -37,6 +39,7 @@ static char g_error_buffers[DAEMON_MAX_CLIENTS][64u];
 
 typedef struct daemon_service_context {
   ha_service_router_t *router;
+  const ha_app_registry_t *app_registry;
 } daemon_service_context_t;
 
 typedef struct daemon_options {
@@ -183,14 +186,22 @@ static ha_status_t remove_stale_socket(const char *path) {
   return unlink(path) == 0 || errno == ENOENT ? HA_OK : HA_ERR_IO;
 }
 
-/* App registration is not implemented yet; fail closed until trusted mappings exist. */
+/*
+ * Resolve the kernel-authenticated peer only through installer-populated
+ * UID/GID records. The client-supplied app_id is never used as authority.
+ * Shared UID/GID mappings remain ambiguous and are rejected by the registry.
+ */
 static ha_status_t resolve_peer_identity(void *context,
                                          const haip_unix_peer_credentials_t *peer,
                                          char out_app_id[HAIP_APP_ID_MAX + 1u]) {
-  (void)context;
-  (void)peer;
-  (void)out_app_id;
-  return HA_ERR_PERMISSION;
+  daemon_service_context_t *service_context = (daemon_service_context_t *)context;
+  if (service_context == NULL || service_context->app_registry == NULL ||
+      peer == NULL || peer->uid > UINT32_MAX || peer->gid > UINT32_MAX) {
+    return HA_ERR_PERMISSION;
+  }
+  return ha_app_registry_resolve_peer(service_context->app_registry,
+                                      (uint32_t)peer->uid, (uint32_t)peer->gid,
+                                      out_app_id);
 }
 
 static ha_status_t generate_session_id(void *context, uint64_t *out_session_id) {
@@ -281,6 +292,8 @@ int main(int argc, char **argv) {
   ha_service_entry_t service_entries[16];
   ha_service_policy_t service_policy;
   ha_service_permission_t permission_entries[DAEMON_PERMISSION_CAPACITY];
+  ha_app_registry_t app_registry;
+  ha_app_record_t app_records[DAEMON_APP_REGISTRY_CAPACITY];
   ha_service_router_t service_router;
   daemon_service_context_t service_context;
   haip_unix_server_t server;
@@ -327,6 +340,10 @@ int main(int argc, char **argv) {
                                   ha_service_policy_authorize, &service_policy);
   if (status != HA_OK) goto cleanup;
   service_context.router = &service_router;
+  status = ha_app_registry_init(&app_registry, app_records,
+                                DAEMON_APP_REGISTRY_CAPACITY);
+  if (status != HA_OK) goto cleanup;
+  service_context.app_registry = &app_registry;
 
   if (!install_signal_handlers()) {
     (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
@@ -351,7 +368,7 @@ int main(int argc, char **argv) {
       DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
       resolve_peer_identity, generate_session_id, on_client_message, &service_context);
   if (status != HA_OK) goto cleanup;
-  (void)fprintf(stderr, "runtime: started; socket=%s; app registry is not configured, clients are rejected\n",
+  (void)fprintf(stderr, "runtime: started; socket=%s; no installer app records loaded; clients are rejected until registration is wired\n",
                 options.socket_path);
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
