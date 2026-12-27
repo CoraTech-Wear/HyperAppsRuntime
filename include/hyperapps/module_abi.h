@@ -122,6 +122,9 @@ typedef struct ha_module_client_api_v1 {
   ha_status_t (*client_close)(ha_module_client_t *client);
 } ha_module_client_api_v1_t;
 
+HA_API ha_status_t ha_module_value_validate(const ha_module_value_t *value);
+HA_API ha_status_t ha_module_call_validate(const ha_module_call_t *call);
+
 typedef const ha_module_client_api_v1_t *(*ha_module_get_client_api_v1_fn)(
     uint32_t requested_abi);
 
