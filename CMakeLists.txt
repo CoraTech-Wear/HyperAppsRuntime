@@ -26,6 +26,7 @@ set(HA_CORE_SOURCES
   src/core/launch_registry.c
   src/ipc/broker_control.c
   src/ipc/module_abi.c
+  src/ipc/module_codec.c
   src/service/service.c
   src/service/router.c
   src/service/policy.c
@@ -97,6 +98,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_module_abi_tests tests/unit/test_module_abi.c)
   target_include_directories(ha_module_abi_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   add_test(NAME runtime-module-abi COMMAND ha_module_abi_tests)
+  add_executable(ha_module_codec_tests tests/unit/test_module_codec.c)
+  target_link_libraries(ha_module_codec_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-codec COMMAND ha_module_codec_tests)
   add_executable(ha_module_codec_tests tests/unit/test_module_codec.c)
   target_link_libraries(ha_module_codec_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-module-codec COMMAND ha_module_codec_tests)
