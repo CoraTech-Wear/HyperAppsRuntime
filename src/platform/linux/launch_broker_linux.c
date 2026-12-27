@@ -63,6 +63,15 @@ ha_status_t ha_broker_linux_open_control_listener(
   return HA_OK;
 }
 
+static int set_fd_flags(int fd) {
+  int descriptor_flags = fcntl(fd, F_GETFD, 0);
+  int status_flags = fcntl(fd, F_GETFL, 0);
+  if (descriptor_flags < 0 || status_flags < 0 ||
+      fcntl(fd, F_SETFD, descriptor_flags | FD_CLOEXEC) < 0 ||
+      fcntl(fd, F_SETFL, status_flags | O_NONBLOCK) < 0) return -1;
+  return 0;
+}
+
 static void close_received_fds(struct msghdr *message) {
   struct cmsghdr *header;
   for (header = CMSG_FIRSTHDR(message); header != NULL;
@@ -112,9 +121,18 @@ ha_status_t ha_broker_linux_accept_control(
   if (getsockopt(listener_fd, SOL_SOCKET, SO_TYPE, &listener_type,
                  &listener_type_size) < 0 || listener_type != SOCK_SEQPACKET)
     return HA_ERR_INVALID_ARGUMENT;
-  fd = accept4(listener_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
-  if (fd < 0) return (errno == EAGAIN || errno == EWOULDBLOCK)
+  /*
+   * accept()+fcntl() is used instead of accept4() so older libc headers and
+   * runtimes can build this adapter. The broker is expected to serialize
+   * descriptor creation with process spawning.
+   */
+  fd = accept(listener_fd, NULL, NULL);
+  if (fd < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
                          ? HA_ERR_BUSY : HA_ERR_IO;
+  if (set_fd_flags(fd) < 0) {
+    (void)close(fd);
+    return HA_ERR_IO;
+  }
   if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
                  &credentials_size) < 0 ||
       credentials_size != (socklen_t)sizeof(credentials) ||
@@ -172,7 +190,7 @@ ha_status_t ha_broker_linux_receive_registration(
   message.msg_control = ancillary.bytes;
   message.msg_controllen = sizeof(ancillary.bytes);
   do {
-    received = recvmsg(control_fd, &message, MSG_CMSG_CLOEXEC);
+    received = recvmsg(control_fd, &message, 0);
   } while (received < 0 && errno == EINTR);
   if (received < 0) return HA_ERR_IO;
 
@@ -198,6 +216,7 @@ ha_status_t ha_broker_linux_receive_registration(
     count = payload_size / sizeof(int);
     fds = (int *)CMSG_DATA(header);
     for (i = 0u; i < count; ++i) {
+      if (set_fd_flags(fds[i]) < 0) unexpected_control = 1;
       if (fd_count == 0u) received_fd = fds[i];
       ++fd_count;
     }
