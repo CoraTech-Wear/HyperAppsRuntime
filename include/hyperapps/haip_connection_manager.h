@@ -51,6 +51,8 @@ typedef struct haip_connection_manager {
   haip_session_id_fn generate_session_id;
   haip_connection_message_fn on_message;
   void *callback_context;
+  /* Temporarily omit the listener from one poll cycle after EMFILE/ENFILE. */
+  uint8_t listener_backoff;
 } haip_connection_manager_t;
 
 /* Configure caller-owned per-client RX/TX buffers before manager init. */
