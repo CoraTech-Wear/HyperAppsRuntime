@@ -19,6 +19,7 @@ extern "C" {
  * process or exposed as Wasm linear-memory addresses.
  */
 #define HA_MODULE_ABI_VERSION_1 1u
+#define HA_MODULE_ABI_V1_SYMBOL "ha_module_get_client_api_v1"
 #define HA_MODULE_INTERFACE_ID_MAX 127u
 #define HA_MODULE_METHOD_ID_MAX 63u
 #define HA_MODULE_VALUE_MAX_COUNT 64u
@@ -26,6 +27,13 @@ extern "C" {
 typedef uint64_t ha_module_request_id_t;
 typedef uint64_t ha_module_data_handle_t;
 typedef struct ha_module_client ha_module_client_t;
+
+typedef enum ha_module_event_type {
+  HA_MODULE_EVENT_NOTIFICATION = 1,
+  HA_MODULE_EVENT_STATE_CHANGED = 2,
+  HA_MODULE_EVENT_STREAM_READY = 3,
+  HA_MODULE_EVENT_PROVIDER_STOPPING = 4
+} ha_module_event_type_t;
 
 typedef enum ha_module_value_type {
   HA_MODULE_VALUE_NULL = 0,
@@ -113,6 +121,9 @@ typedef struct ha_module_client_api_v1 {
   /* Runtime revokes outstanding requests/subscriptions and invalidates handles. */
   ha_status_t (*client_close)(ha_module_client_t *client);
 } ha_module_client_api_v1_t;
+
+typedef const ha_module_client_api_v1_t *(*ha_module_get_client_api_v1_fn)(
+    uint32_t requested_abi);
 
 /*
  * Runtime creates an authenticated client after package/session authorization.
