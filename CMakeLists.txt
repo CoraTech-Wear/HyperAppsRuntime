@@ -33,6 +33,7 @@ set(HA_CORE_SOURCES
   src/ipc/haip.c
   src/ipc/haip_message.c
   src/ipc/haip_session.c
+  src/ipc/module_codec.c
 )
 
 if(HA_ENABLE_PROCESS_MANAGER AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
