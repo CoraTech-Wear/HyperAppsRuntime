@@ -112,6 +112,8 @@ ha_status_t haip_unix_server_accept(haip_unix_server_t *server,
     if (errno == EINTR) continue;
     if (errno == EAGAIN || errno == EWOULDBLOCK) return HA_ERR_BUSY;
     if (errno == ECONNABORTED) return HA_ERR_BUSY;
+    /* Resource pressure is recoverable; let the manager back off and retry. */
+    if (errno == EMFILE || errno == ENFILE) return HA_ERR_LIMIT;
     return HA_ERR_IO;
   }
   if (haip_unix_set_nonblocking(client_fd) != HA_OK ||
