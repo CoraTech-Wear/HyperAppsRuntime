@@ -56,9 +56,13 @@ ha_status_t ha_module_value_validate(const ha_module_value_t *value) {
     case HA_MODULE_VALUE_BOOL:
       return value->as.boolean_value <= 1u ? HA_OK : HA_ERR_INVALID_ARGUMENT;
     case HA_MODULE_VALUE_UTF8:
+      if (value->as.utf8.size > HA_MODULE_VALUE_MAX_PAYLOAD)
+        return HA_ERR_LIMIT;
       return valid_utf8((const unsigned char *)value->as.utf8.data,
                         value->as.utf8.size) ? HA_OK : HA_ERR_INVALID_ARGUMENT;
     case HA_MODULE_VALUE_BYTES:
+      if (value->as.bytes.size > HA_MODULE_VALUE_MAX_PAYLOAD)
+        return HA_ERR_LIMIT;
       return (value->as.bytes.data != NULL || value->as.bytes.size == 0u)
                  ? HA_OK : HA_ERR_INVALID_ARGUMENT;
     default:
@@ -68,6 +72,7 @@ ha_status_t ha_module_value_validate(const ha_module_value_t *value) {
 
 ha_status_t ha_module_call_validate(const ha_module_call_t *call) {
   uint32_t i;
+  size_t total_payload = 0u;
   if (call == NULL || call->struct_size < (uint32_t)sizeof(*call) ||
       !valid_identifier(call->interface_id, call->interface_id_size,
                         HA_MODULE_INTERFACE_ID_MAX, 1) ||
@@ -78,8 +83,17 @@ ha_status_t ha_module_call_validate(const ha_module_call_t *call) {
       (call->argument_count != 0u && call->arguments == NULL) ||
       call->completion == NULL) return HA_ERR_INVALID_ARGUMENT;
   for (i = 0u; i < call->argument_count; ++i) {
-    if (ha_module_value_validate(&call->arguments[i]) != HA_OK)
-      return HA_ERR_INVALID_ARGUMENT;
+    const ha_module_value_t *value = &call->arguments[i];
+    ha_status_t value_status = ha_module_value_validate(value);
+    size_t payload_size = 0u;
+    if (value_status != HA_OK) return value_status;
+    if (value->type == HA_MODULE_VALUE_UTF8)
+      payload_size = value->as.utf8.size;
+    else if (value->type == HA_MODULE_VALUE_BYTES)
+      payload_size = value->as.bytes.size;
+    if (payload_size > HA_MODULE_CALL_MAX_PAYLOAD - total_payload)
+      return HA_ERR_LIMIT;
+    total_payload += payload_size;
   }
   return HA_OK;
 }
