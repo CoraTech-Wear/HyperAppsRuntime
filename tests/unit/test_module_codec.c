@@ -7,7 +7,6 @@ int main(void)
 {
   static const char text[] = "HyperUI";
   static const uint8_t bytes[] = {0x00u, 0x7fu, 0xffu};
-  static const char invalid_utf8[] = {(char)0xc0, (char)0xaf};
   ha_module_value_t input[7];
   ha_module_value_t output[7];
   uint8_t wire[256];
