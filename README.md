@@ -1,8 +1,8 @@
 # HyperAppsRuntime
 
-A lightweight, frontend-independent, service-oriented application runtime built around a portable C11 Core. On Youdao X5, the target deployment is **Daemon-first**: the current MiniApp frontend keeps its UI and JavaScript host, while Runtime-managed native business services are installed, started on demand, and accessed through local IPC. A future LVGL frontend should use the same Runtime services and protocol through a separate adapter.
+A lightweight, service-oriented application runtime built around a portable C11 Core. The accepted application direction is **WASM + HyperUI**: WASM replaces MiniApp as the long-term application model, while optional Native companions run as separate managed processes and communicate through the versioned Module ABI. On Youdao X5, deployment remains Daemon-first with local IPC.
 
-The Core does not require a JavaScript engine or any UI framework. Each frontend owns its own rendering, input, navigation, and presentation lifecycle: MiniApp/Vue today, potentially LVGL later. Frontend-specific bridges are replaceable adapters; Runtime provides app registration, service discovery, native business execution, shared services, IPC, and resource management as these components are implemented.
+The Core does not require a JavaScript engine, browser engine, or a specific renderer. HyperUI owns the renderer-neutral component model, layout semantics, input/event lifecycle and application UI contract. Renderer backends are replaceable; LVGL may be one backend, not the public application API. Existing MiniApp support is a migration/compatibility path only.
 
 ## Architecture direction
 
@@ -10,7 +10,7 @@ The Core does not require a JavaScript engine or any UI framework. Each frontend
 - **Hybrid isolation:** trusted lightweight system modules may be Daemon-resident; application business services default to separate managed processes.
 - **Service-based sharing:** multiple authorized apps reuse a service instance rather than each loading a copy of its business native library.
 - **On-demand lifecycle:** services start when requested and are reclaimed after an idle period only when no active work or references remain.
-- **Frontend-independent:** MiniApp is the first X5 client adapter; a future LVGL adapter can connect to the same Runtime without changing Core, HAIP, service APIs, or business packages.
+- **WASM-first applications:** pure-WASM HARs are valid; mixed HARs may include Native process services.
 - **Control/data separation:** bounded JSON messages carry control and metadata; file handles and chunked channels carry bulk data.
 - **Portable Core:** C11, explicit allocator, bounded queues, optional platform services, no HyperFile dependency.
 
@@ -22,7 +22,7 @@ The initial HyperApps SDK capability surface is defined in [SDK Kits Specificati
 
 ## Execution engine direction
 
-HyperVM is planned as an optional WebAssembly execution subsystem. The initial engine is WAMR, with Wasm Core Modules implemented first and WebAssembly Component Model execution staged separately. HyperVM must remain decoupled from the Runtime Core and must use versioned, permission-checked Host APIs for system operations. See [HyperVM Wasm Architecture Specification v0.1](docs/architecture/HYPERVM-WASM-SPEC-v0.1.md).
+HyperVM is the WASM execution subsystem. The initial engine is WAMR behind a private adapter, with Wasm Core Modules first and Component Model execution staged separately. HyperUI is the standard application UI API. Native companions run in separate processes and interoperate with WASM through the Module ABI. See [Application Platform Architecture v0.2](docs/architecture/APP-PLATFORM-ARCH-v0.2.md) and [HyperVM Wasm Architecture Specification v0.1](docs/architecture/HYPERVM-WASM-SPEC-v0.1.md).
 
 ## Current implementation status
 
@@ -45,7 +45,7 @@ HyperVM is planned as an optional WebAssembly execution subsystem. The initial e
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The installed-app credential registry, service-level authorization, client connect/reconnect lifecycle, request routing, task service, filesystem/network services, and frontend-specific adapters (MiniApp first; LVGL future) are **planned and not yet implemented**. The optional Linux Daemon is currently bootstrap/lifecycle groundwork, not a usable application IPC endpoint: it deliberately rejects all clients until trusted installed-app identity mapping and authorization are implemented. See the GitHub issues for executable milestones.
+The installed-app credential registry, service-level authorization, client connect/reconnect lifecycle, request routing, task service, filesystem/network services, and HyperUI renderer and host adapters are **planned and not yet implemented**. The optional Linux Daemon is currently bootstrap/lifecycle groundwork, not a usable application IPC endpoint: it deliberately rejects all clients until trusted installed-app identity mapping and authorization are implemented. See the GitHub issues for executable milestones.
 
 ## Build
 
