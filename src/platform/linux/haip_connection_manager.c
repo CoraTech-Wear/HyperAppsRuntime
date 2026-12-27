@@ -93,6 +93,7 @@ ha_status_t haip_connection_manager_init(
   manager->generate_session_id = generate_session_id;
   manager->on_message = on_message;
   manager->callback_context = callback_context;
+  manager->listener_backoff = 0u;
   return HA_OK;
 }
 
@@ -231,12 +232,14 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
   nfds_t count = 1u;
   size_t i;
   int ready;
+  int poll_timeout = timeout_ms;
   int processed = 0;
   if (manager == NULL || manager->server == NULL ||
       manager->server->fd < 0 || timeout_ms < -1) {
     return HA_ERR_INVALID_ARGUMENT;
   }
   descriptors[0].fd = manager->listener_backoff != 0u ? -1 : manager->server->fd;
+  if (manager->listener_backoff != 0u && poll_timeout < 0) poll_timeout = 100;
   descriptors[0].events = POLLIN;
   descriptors[0].revents = 0;
   slot_map[0] = SIZE_MAX;
@@ -250,7 +253,7 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
     count++;
   }
   do {
-    ready = poll(descriptors, count, timeout_ms);
+    ready = poll(descriptors, count, poll_timeout);
   } while (ready < 0 && errno == EINTR);
   /*
    * After resource exhaustion, one poll cycle excludes the listener. This
