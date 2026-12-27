@@ -7,8 +7,8 @@ int main(void)
 {
   static const char text[] = "HyperUI";
   static const uint8_t bytes[] = {0x00u, 0x7fu, 0xffu};
-  ha_module_value_t input[7];
-  ha_module_value_t output[7];
+  ha_module_value_t input[8];
+  ha_module_value_t output[8];
   uint8_t wire[256];
   size_t wire_size = 0u;
   uint32_t output_count = 0u;
@@ -27,10 +27,12 @@ int main(void)
   input[5].as.utf8.data = text; input[5].as.utf8.size = (uint32_t)(sizeof(text) - 1u);
   input[6].struct_size = sizeof(input[6]); input[6].type = HA_MODULE_VALUE_BYTES;
   input[6].as.bytes.data = bytes; input[6].as.bytes.size = sizeof(bytes);
+  input[7].struct_size = (uint32_t)sizeof(input[7]); input[7].type = HA_MODULE_VALUE_HANDLE;
+  input[7].as.handle = UINT64_C(0x123456789abcdef0);
 
-  assert(ha_module_values_encode_v1(input, 7u, wire, sizeof(wire), &wire_size) == HA_OK);
-  assert(ha_module_values_decode_v1(wire, wire_size, output, 7u, &output_count) == HA_OK);
-  assert(output_count == 7u);
+  assert(ha_module_values_encode_v1(input, 8u, wire, sizeof(wire), &wire_size) == HA_OK);
+  assert(ha_module_values_decode_v1(wire, wire_size, output, 8u, &output_count) == HA_OK);
+  assert(output_count == 8u);
   assert(output[0].type == HA_MODULE_VALUE_NULL);
   assert(output[1].as.boolean_value == 1u);
   assert(output[2].as.i64_value == input[2].as.i64_value);
@@ -40,13 +42,14 @@ int main(void)
   assert(memcmp(output[5].as.utf8.data, text, sizeof(text) - 1u) == 0);
   assert(output[6].as.bytes.size == sizeof(bytes));
   assert(memcmp(output[6].as.bytes.data, bytes, sizeof(bytes)) == 0);
+  assert(output[7].as.handle == input[7].as.handle);
 
-  assert(ha_module_values_decode_v1(wire, wire_size - 1u, output, 7u,
+  assert(ha_module_values_decode_v1(wire, wire_size - 1u, output, 8u,
                                     &output_count) == HA_ERR_INVALID_ARGUMENT);
   assert(ha_module_values_decode_v1(wire, wire_size, output, 1u,
                                     &output_count) == HA_ERR_LIMIT);
   input[1].as.boolean_value = 2u;
-  assert(ha_module_values_encode_v1(input, 7u, wire, sizeof(wire),
+  assert(ha_module_values_encode_v1(input, 8u, wire, sizeof(wire),
                                     &wire_size) == HA_ERR_INVALID_ARGUMENT);
   input[1].as.boolean_value = 1u;
   input[5].as.utf8.data = "\xc0\xaf";
