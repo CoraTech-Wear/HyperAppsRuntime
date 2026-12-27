@@ -2,6 +2,15 @@
 
 #include <assert.h>
 #include <stddef.h>
+#include <stdint.h>
+
+static void test_completion(void *user_data, ha_module_request_id_t request_id,
+                            const ha_module_result_t *result)
+{
+  (void)user_data;
+  (void)request_id;
+  (void)result;
+}
 #include <string.h>
 
 static void completion(void *user_data, ha_module_request_id_t request_id,
