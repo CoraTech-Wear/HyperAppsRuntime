@@ -3,6 +3,7 @@
 #include "hyperapps/haip_unix.h"
 
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -74,28 +75,45 @@ int main(void) {
   assert(close(client_fd) == 0);
 
   /*
-   * Queue a connection, then lower RLIMIT_NOFILE to the highest descriptor
-   * already open. accept() must report recoverable descriptor exhaustion.
+   * Queue a connection, lower RLIMIT_NOFILE, and fill every descriptor slot.
+   * Merely lowering the limit to max-open-fd + 1 is insufficient because
+   * holes below that descriptor may still be available to accept().
    */
-  client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-  assert(client_fd >= 0);
-  assert(connect(client_fd, (const struct sockaddr *)&address,
-                 (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(path) + 1u)) == 0);
-  assert(getrlimit(RLIMIT_NOFILE, &old_limit) == 0);
-  max_open_fd = -1;
-  for (scan_fd = 0; (rlim_t)scan_fd < old_limit.rlim_cur; ++scan_fd) {
-    if (fcntl(scan_fd, F_GETFD, 0) >= 0) max_open_fd = scan_fd;
+  {
+    int fillers[4096];
+    size_t filler_count = 0u;
+    client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(client_fd >= 0);
+    assert(connect(client_fd, (const struct sockaddr *)&address,
+                   (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(path) + 1u)) == 0);
+    assert(getrlimit(RLIMIT_NOFILE, &old_limit) == 0);
+    max_open_fd = -1;
+    for (scan_fd = 0; (rlim_t)scan_fd < old_limit.rlim_cur; ++scan_fd) {
+      if (fcntl(scan_fd, F_GETFD, 0) >= 0) max_open_fd = scan_fd;
+    }
+    assert(max_open_fd >= 0);
+    limited = old_limit;
+    limited.rlim_cur = (rlim_t)max_open_fd + 1u;
+    assert(setrlimit(RLIMIT_NOFILE, &limited) == 0);
+    while (filler_count < (sizeof(fillers) / sizeof(fillers[0]))) {
+      file_fd = open("/dev/null", O_RDONLY);
+      if (file_fd < 0) break;
+      fillers[filler_count++] = file_fd;
+    }
+    assert(filler_count > 0u);
+    assert(filler_count < (sizeof(fillers) / sizeof(fillers[0])));
+    assert(errno == EMFILE);
+    assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_LIMIT);
+    assert(accepted_fd == -1);
+    assert(close(fillers[--filler_count]) == 0);
+    assert(haip_unix_server_accept(&server, &accepted_fd) == HA_OK);
+    assert(close(accepted_fd) == 0);
+    assert(close(client_fd) == 0);
+    while (filler_count > 0u) {
+      assert(close(fillers[--filler_count]) == 0);
+    }
+    assert(setrlimit(RLIMIT_NOFILE, &old_limit) == 0);
   }
-  assert(max_open_fd >= 0);
-  limited = old_limit;
-  limited.rlim_cur = (rlim_t)max_open_fd + 1u;
-  assert(setrlimit(RLIMIT_NOFILE, &limited) == 0);
-  assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_LIMIT);
-  assert(accepted_fd == -1);
-  assert(setrlimit(RLIMIT_NOFILE, &old_limit) == 0);
-  assert(haip_unix_server_accept(&server, &accepted_fd) == HA_OK);
-  assert(close(accepted_fd) == 0);
-  assert(close(client_fd) == 0);
 
   assert(haip_unix_server_close(&server) == HA_OK);
   assert(access(path, F_OK) != 0);
