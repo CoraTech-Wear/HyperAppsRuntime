@@ -79,6 +79,16 @@ ha_status_t haip_unix_server_open(haip_unix_server_t *server,
     (void)haip_unix_server_close(server);
     return HA_ERR_IO;
   }
+  /*
+   * Do not rely solely on the daemon's umask: callers may open this listener
+   * directly. Force owner-only access and verify the resulting inode/mode.
+   */
+  if (chmod(path, S_IRUSR | S_IWUSR) < 0 ||
+      lstat(path, &info) < 0 || !S_ISSOCK(info.st_mode) ||
+      info.st_uid != geteuid() || (info.st_mode & 0777) != 0600) {
+    (void)haip_unix_server_close(server);
+    return HA_ERR_PERMISSION;
+  }
   server->socket_device = (uint64_t)info.st_dev;
   server->socket_inode = (uint64_t)info.st_ino;
 
