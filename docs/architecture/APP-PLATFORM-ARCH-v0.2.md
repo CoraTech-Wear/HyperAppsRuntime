@@ -9,7 +9,7 @@
 
 | Area | Decision |
 |---|---|
-| Primary application model | WASM application; WASM replaces the legacy MiniApp execution model |
+| Application model | Native, WASM or hybrid; WASM replaces the legacy MiniApp execution model, Native remains first-class |
 | UI framework | HyperUI, a Runtime-owned declarative component framework |
 | UI rendering | Renderer/backend abstraction; no mandatory browser engine and no direct LVGL dependency in Core |
 | WASM languages | Multi-language: any language that targets the supported Wasm Core profile and HyperApps ABI |
@@ -26,7 +26,7 @@ These decisions replace MiniApp as the long-term application frontend. Existing 
 
 A normal application is a WASM application. It owns application logic, page logic, UI state and event handlers. HyperUI is the standard way it creates and updates its interface.
 
-Native code is an optional companion process for platform libraries, hardware integration, existing native code, or measured performance advantages. A Native companion is not a second UI frontend and does not own the application window by default.
+Native code may be the application's main entry component or an optional companion process for platform libraries, hardware integration, existing native code, or measured performance advantages. A Native companion is not a second UI frontend and does not own the application window by default.
 
 A pure-WASM HAR is valid. A mixed HAR can contain one application entry component, optional additional WASM components, zero or more Native process services, UI resources, interface definitions, generated bindings, package metadata, hashes and signature.
 
@@ -53,7 +53,7 @@ The first component set should be small: screen, container, text/label, button, 
 
 Applications submit bounded, validated UI operations or tree updates. They never submit native pointers, renderer object pointers, arbitrary device paths or raw LVGL objects. Handles are scoped to the authenticated app client and invalidated when the client closes.
 
-The UI ABI is language-neutral. C is the reference binding; Rust, C++ and other supported languages use generated or maintained SDK bindings over the same ABI.
+The UI ABI is language-neutral. C is the reference Native binding; Rust, C++ and other supported languages use SDK bindings over the same ABI. WASM modules access the same UI operations through permission-checked Hyper Host imports. Both adapters share the same UI service, handle registry and event model.
 
 ### 4.1 Layout and rendering
 
@@ -184,7 +184,8 @@ No milestone is complete solely because headers or design documents exist. Repor
 ## 12. Acceptance criteria for the first mixed-app milestone
 
 - A pure-WASM application starts without a MiniApp frontend.
-- A WASM application creates and updates HyperUI components using only the public ABI.
+- A pure-Native application starts as a managed process and creates/updates HyperUI components through the Native SDK.
+- A WASM application creates and updates HyperUI components through Host imports.
 - UI input events return to the correct WASM execution context.
 - WASM calls a Native process service through Module Router.
 - Native invokes an exported WASM callback through the router.
