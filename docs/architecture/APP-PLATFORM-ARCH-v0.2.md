@@ -24,11 +24,11 @@ These decisions replace MiniApp as the long-term application frontend. Existing 
 
 ## 2. Product model
 
-A normal application is a WASM application. It owns application logic, page logic, UI state and event handlers. HyperUI is the standard way it creates and updates its interface.
+A HyperApps application may use a Native entry component, a WASM entry component, or both. WASM replaces the legacy MiniApp execution model and is the portable default for new cross-device applications. Native remains a first-class development mode for platform integration, existing native code and workloads where a process-native implementation is appropriate. Both modes use HyperUI for application UI.
 
-Native code may be the application's main entry component or an optional companion process for platform libraries, hardware integration, existing native code, or measured performance advantages. A Native companion is not a second UI frontend and does not own the application window by default.
+A Native application is not required to embed a browser or implement a separate UI stack. It uses the Native HyperUI SDK, while a WASM application uses equivalent versioned Hyper Host imports. Both connect to the same Runtime-owned UI service and renderer backend.
 
-A pure-WASM HAR is valid. A mixed HAR can contain one application entry component, optional additional WASM components, zero or more Native process services, UI resources, interface definitions, generated bindings, package metadata, hashes and signature.
+A pure-WASM HAR, pure-Native HAR and mixed HAR are valid. A HAR declares one application entry component (WASM or Native), may include additional WASM components, and may include zero or more Native process services, UI resources, interface definitions, generated bindings, package metadata, hashes and signature.
 
 ## 3. Runtime architecture
 
@@ -61,7 +61,7 @@ HyperUI owns layout semantics; a Renderer Backend owns rasterization and display
 
 ### 4.2 UI events
 
-Input events are queued and delivered to the owning WASM application through its normal event loop. Events carry type, target handle, sequence/request ID and bounded typed payload. UI callbacks must not block the renderer thread. Stale handles and late events are rejected.
+Input events are queued and delivered to the owning Native or WASM application through its normal dispatch context. Events carry type, target handle, sequence/request ID and bounded typed payload. UI callbacks must not block the renderer thread. Stale handles and late events are rejected.
 
 ## 5. Multi-language WASM model
 
@@ -75,7 +75,7 @@ Package metadata records the module format and required feature profile. A .wasm
 
 ## 6. Native process companion model
 
-Native companions run as separate managed processes by default, including companions shipped in the same HAR. Runtime launches only verified executable artifacts selected from trusted installed-package records.
+Native application entry components and Native companions run as separate managed processes by default, including components shipped in the same HAR. Runtime launches only verified executable artifacts selected from trusted installed-package records.
 
 Each Native component declares component ID, executable artifact, target architecture, ELF ABI, libc baseline, shared-library dependencies, Native ABI version, exported interfaces, capabilities and resource/lifecycle limits.
 
