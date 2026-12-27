@@ -196,7 +196,7 @@ static ha_status_t resolve_peer_identity(void *context,
                                          char out_app_id[HAIP_APP_ID_MAX + 1u]) {
   daemon_service_context_t *service_context = (daemon_service_context_t *)context;
   if (service_context == NULL || service_context->app_registry == NULL ||
-      peer == NULL || peer->uid > UINT32_MAX || peer->gid > UINT32_MAX) {
+      peer == NULL) {
     return HA_ERR_PERMISSION;
   }
   return ha_app_registry_resolve_peer(service_context->app_registry,
