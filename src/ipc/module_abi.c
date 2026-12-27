@@ -5,7 +5,7 @@
 static int valid_identifier(const char *value, uint32_t size, uint32_t maximum,
                             int allow_dot) {
   uint32_t i;
-  if (value == NULL || size == 0u || size > maximum || value[size] != '\0') return 0;
+  if (value == NULL || size == 0u || size > maximum) return 0;
   for (i = 0u; i < size; ++i) {
     unsigned char ch = (unsigned char)value[i];
     if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
