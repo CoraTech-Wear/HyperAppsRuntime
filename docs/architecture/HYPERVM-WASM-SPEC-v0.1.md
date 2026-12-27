@@ -7,6 +7,8 @@
 **Core language:** C11  
 **Repository:** CoraTech-Wear/HyperAppsRuntime
 
+> **Architecture note:** Application-model decisions in [APP-PLATFORM-ARCH-v0.2](APP-PLATFORM-ARCH-v0.2.md) supersede conflicting v0.1 frontend and Native-extension assumptions. HyperVM remains the Wasm Core execution subsystem; Native application companions run as separate managed processes and interoperate through the Module ABI. HyperUI, not MiniApp or an LVGL-specific API, is the target application UI contract.
+
 ## 1. Purpose
 
 HyperVM is the WebAssembly execution subsystem for HyperAppsRuntime. It provides a frontend-independent environment for application components compiled from multiple source languages.
@@ -75,7 +77,7 @@ HyperVM owns execution integration:
 - Enforce per-instance memory and execution policies where supported.
 - Bridge asynchronous Host API requests and completions.
 - Track module/instance lifecycle and errors.
-- Provide an optional Native extension bridge.
+- Provide Host API and Module ABI bridges to Runtime-managed Native companion processes; do not load untrusted application Native code into the HyperVM process.
 - Define the Component Model integration boundary.
 
 ### 2.3 HyperAppsRuntime
@@ -90,9 +92,9 @@ Runtime remains the system manager:
 
 HyperVM must not duplicate the Runtime process manager, service manager, or platform I/O implementations.
 
-### 2.4 Frontends
+### 2.4 Application UI
 
-MiniApp, LVGL, and future frontends remain presentation clients. They call Runtime services through their adapters and do not need to embed HyperVM or know the Wasm engine.
+HyperUI is the target renderer-neutral UI framework used by WASM applications. Renderer backends are replaceable and may include LVGL. The legacy MiniApp frontend is a migration/compatibility path, not the target application model. See APP-PLATFORM-ARCH-v0.2 for the accepted application and UI architecture.
 
 ## 3. Execution model
 
