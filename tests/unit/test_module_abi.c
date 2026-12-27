@@ -43,6 +43,10 @@ int main(void) {
   value.as.utf8.data = "hello";
   value.as.utf8.size = 5u;
   assert(ha_module_value_validate(&value) == HA_OK);
+  value.type = HA_MODULE_VALUE_BOOL;
+  value.as.boolean_value = 2u;
+  assert(ha_module_value_validate(&value) == HA_ERR_INVALID_ARGUMENT);
+  value.type = HA_MODULE_VALUE_UTF8;
   value.as.utf8.data = (const char *)invalid_utf8;
   value.as.utf8.size = (uint32_t)sizeof(invalid_utf8);
   assert(ha_module_value_validate(&value) == HA_ERR_INVALID_ARGUMENT);
