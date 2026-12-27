@@ -236,7 +236,7 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
       manager->server->fd < 0 || timeout_ms < -1) {
     return HA_ERR_INVALID_ARGUMENT;
   }
-  descriptors[0].fd = manager->server->fd;
+  descriptors[0].fd = manager->listener_backoff != 0u ? -1 : manager->server->fd;
   descriptors[0].events = POLLIN;
   descriptors[0].revents = 0;
   slot_map[0] = SIZE_MAX;
@@ -252,12 +252,22 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
   do {
     ready = poll(descriptors, count, timeout_ms);
   } while (ready < 0 && errno == EINTR);
+  /*
+   * After resource exhaustion, one poll cycle excludes the listener. This
+   * prevents an always-readable listen queue from causing a tight retry loop,
+   * while still allowing already-connected clients to make progress.
+   */
+  if (manager->listener_backoff != 0u) manager->listener_backoff = 0u;
   if (ready == 0) return HA_ERR_BUSY;
   if (ready < 0) return HA_ERR_IO;
 
   if ((descriptors[0].revents & POLLIN) != 0) {
     ha_status_t status = haip_manager_accept_pending(manager);
-    if (status != HA_OK) return status;
+    if (status == HA_ERR_LIMIT) {
+      manager->listener_backoff = 1u;
+    } else if (status != HA_OK) {
+      return status;
+    }
     processed++;
   }
   for (i = 1u; i < (size_t)count; i++) {
