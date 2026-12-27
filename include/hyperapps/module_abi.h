@@ -23,6 +23,8 @@ extern "C" {
 #define HA_MODULE_INTERFACE_ID_MAX 127u
 #define HA_MODULE_METHOD_ID_MAX 63u
 #define HA_MODULE_VALUE_MAX_COUNT 64u
+#define HA_MODULE_VALUE_MAX_PAYLOAD 65536u
+#define HA_MODULE_CALL_MAX_PAYLOAD 1048576u
 
 typedef uint64_t ha_module_request_id_t;
 typedef uint64_t ha_module_data_handle_t;
