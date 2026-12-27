@@ -4,6 +4,7 @@
 #include "hyperapps/router.h"
 #include "hyperapps/service_policy.h"
 #include "hyperapps/haip_connection_manager.h"
+#include "hyperapps/secure_random.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -193,25 +194,12 @@ static ha_status_t resolve_peer_identity(void *context,
 }
 
 static ha_status_t generate_session_id(void *context, uint64_t *out_session_id) {
-  unsigned char bytes[sizeof(uint64_t)];
-  size_t offset = 0u;
-  int fd;
   (void)context;
   if (out_session_id == NULL) return HA_ERR_INVALID_ARGUMENT;
   *out_session_id = 0u;
-  fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return HA_ERR_IO;
-  while (offset < sizeof(bytes)) {
-    ssize_t count = read(fd, bytes + offset, sizeof(bytes) - offset);
-    if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) {
-      (void)close(fd);
-      return HA_ERR_IO;
-    }
-    offset += (size_t)count;
+  if (ha_secure_random_bytes(out_session_id, sizeof(*out_session_id)) != HA_OK) {
+    return HA_ERR_IO;
   }
-  (void)close(fd);
-  memcpy(out_session_id, bytes, sizeof(*out_session_id));
   if (*out_session_id == 0u) *out_session_id = UINT64_C(1);
   return HA_OK;
 }
