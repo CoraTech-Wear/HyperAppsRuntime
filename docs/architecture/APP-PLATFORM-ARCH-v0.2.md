@@ -24,7 +24,7 @@ These decisions replace MiniApp as the long-term application frontend. Existing 
 
 ## 2. Product model
 
-A HyperApps application may use a Native entry component, a WASM entry component, or both. WASM replaces the legacy MiniApp execution model and is the portable default for new cross-device applications. Native remains a first-class development mode for platform integration, existing native code and workloads where a process-native implementation is appropriate. Both modes use HyperUI for application UI.
+A HyperApps application may use a Native entry component, a WASM entry component, or both. WASM replaces the legacy MiniApp execution model and provides the portable application execution path. Native remains a first-class development mode for platform integration, existing native code and workloads where a process-native implementation is appropriate. Both modes use HyperUI for application UI.
 
 A Native application is not required to embed a browser or implement a separate UI stack. It uses the Native HyperUI SDK, while a WASM application uses equivalent versioned Hyper Host imports. Both connect to the same Runtime-owned UI service and renderer backend.
 
@@ -186,7 +186,7 @@ No milestone is complete solely because headers or design documents exist. Repor
 - A pure-WASM application starts without a MiniApp frontend.
 - A pure-Native application starts as a managed process and creates/updates HyperUI components through the Native SDK.
 - A WASM application creates and updates HyperUI components through Host imports.
-- UI input events return to the correct WASM execution context.
+- UI input events return to the correct Native or WASM application dispatch context.
 - WASM calls a Native process service through Module Router.
 - Native invokes an exported WASM callback through the router.
 - Neither side receives the other's raw pointers or internal engine structures.
