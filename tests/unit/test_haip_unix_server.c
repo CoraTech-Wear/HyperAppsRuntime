@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <sys/resource.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -23,6 +24,10 @@ int main(void) {
   int accepted_fd;
   int flags;
   int file_fd;
+  struct rlimit old_limit;
+  struct rlimit limited;
+  int max_open_fd;
+  int scan_fd;
 
   (void)snprintf(path, sizeof(path), "/tmp/ha-runtime-%ld.sock", (long)getpid());
   (void)snprintf(occupied_path, sizeof(occupied_path), "/tmp/ha-runtime-%ld.lock", (long)getpid());
@@ -67,6 +72,31 @@ int main(void) {
 
   assert(close(accepted_fd) == 0);
   assert(close(client_fd) == 0);
+
+  /*
+   * Queue a connection, then lower RLIMIT_NOFILE to the highest descriptor
+   * already open. accept() must report recoverable descriptor exhaustion.
+   */
+  client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  assert(client_fd >= 0);
+  assert(connect(client_fd, (const struct sockaddr *)&address,
+                 (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(path) + 1u)) == 0);
+  assert(getrlimit(RLIMIT_NOFILE, &old_limit) == 0);
+  max_open_fd = -1;
+  for (scan_fd = 0; (rlim_t)scan_fd < old_limit.rlim_cur; ++scan_fd) {
+    if (fcntl(scan_fd, F_GETFD, 0) >= 0) max_open_fd = scan_fd;
+  }
+  assert(max_open_fd >= 0);
+  limited = old_limit;
+  limited.rlim_cur = (rlim_t)max_open_fd + 1u;
+  assert(setrlimit(RLIMIT_NOFILE, &limited) == 0);
+  assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_LIMIT);
+  assert(accepted_fd == -1);
+  assert(setrlimit(RLIMIT_NOFILE, &old_limit) == 0);
+  assert(haip_unix_server_accept(&server, &accepted_fd) == HA_OK);
+  assert(close(accepted_fd) == 0);
+  assert(close(client_fd) == 0);
+
   assert(haip_unix_server_close(&server) == HA_OK);
   assert(access(path, F_OK) != 0);
   assert(server.fd == -1);
