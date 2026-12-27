@@ -25,6 +25,7 @@ set(HA_CORE_SOURCES
   src/core/app_registry.c
   src/core/launch_registry.c
   src/ipc/broker_control.c
+  src/ipc/module_abi.c
   src/service/service.c
   src/service/router.c
   src/service/policy.c
