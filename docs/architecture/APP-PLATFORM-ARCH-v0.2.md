@@ -87,7 +87,7 @@ All cross-component calls use the Module ABI. It is independent of WAMR, Native 
 
 ### 7.1 Interface description
 
-Use a versioned, language-neutral IDL inspired by WIT. The first implementation can generate Wasm Core imports/exports and Native C function-table bindings without requiring Component Model execution.
+Use a versioned, language-neutral IDL inspired by WIT. The first implementation can generate Wasm Core imports/exports and Native C function-table bindings without requiring Component Model execution. The initial typed-value wire encoding is specified in [MODULE-ABI-CODEC-v0.1](MODULE-ABI-CODEC-v0.1.md); it deliberately does not encode the full call envelope or replace HAIP framing.
 
 An interface defines a fully qualified ID and semantic version, methods and typed parameters/results, error variants, async/cancellation behavior, events, stream/data-handle semantics, required capabilities and compatibility rules. Generated C bindings come first, followed by Rust and other language bindings.
 
