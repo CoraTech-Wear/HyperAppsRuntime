@@ -79,6 +79,9 @@ ha_status_t haip_unix_server_open(haip_unix_server_t *server,
     (void)haip_unix_server_close(server);
     return HA_ERR_IO;
   }
+  /* Record identity before any later failure so cleanup can safely unlink it. */
+  server->socket_device = (uint64_t)info.st_dev;
+  server->socket_inode = (uint64_t)info.st_ino;
   /*
    * Do not rely solely on the daemon's umask: callers may open this listener
    * directly. Force owner-only access and verify the resulting inode/mode.
