@@ -66,8 +66,15 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
   }
   if (slot == NULL) return HA_ERR_LIMIT;
   if (pipe(pipefd) < 0) return HA_ERR_IO;
-  if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0) {
-    (void)close(pipefd[0]); (void)close(pipefd[1]); return HA_ERR_IO;
+  /*
+   * Mark both ends: the read end is normally closed before exec in the child,
+   * but must not leak through an unrelated concurrent fork/exec path.
+   */
+  if (fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) < 0 ||
+      fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0) {
+    (void)close(pipefd[0]);
+    (void)close(pipefd[1]);
+    return HA_ERR_IO;
   }
   pid = fork();
   if (pid < 0) {
