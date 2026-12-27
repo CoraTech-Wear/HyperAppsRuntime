@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "hyperapps/status.h"
+#include "hyperapps/runtime.h"
 
 #ifdef __cplusplus
 extern "C" {
