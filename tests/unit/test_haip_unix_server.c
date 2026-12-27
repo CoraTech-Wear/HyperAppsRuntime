@@ -40,6 +40,13 @@ int main(void) {
   assert(haip_unix_server_open(&server, path, 4) == HA_OK);
   assert(server.fd >= 0);
   assert(access(path, F_OK) == 0);
+  {
+    struct stat socket_info;
+    assert(lstat(path, &socket_info) == 0);
+    assert(S_ISSOCK(socket_info.st_mode));
+    assert((socket_info.st_mode & 0777) == 0600);
+    assert(socket_info.st_uid == geteuid());
+  }
   assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_BUSY);
 
   client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
