@@ -80,8 +80,14 @@ static void run_case(size_t fd_count, int expect_success) {
     if (expect_success) {
       assert(status == HA_OK);
       assert(adopted >= 0);
-      assert((fcntl(adopted, F_GETFD, 0) & FD_CLOEXEC) != 0);
-      assert((fcntl(adopted, F_GETFL, 0) & O_NONBLOCK) != 0);
+      {
+        int descriptor_flags = fcntl(adopted, F_GETFD, 0);
+        int status_flags = fcntl(adopted, F_GETFL, 0);
+        assert(descriptor_flags >= 0);
+        assert(status_flags >= 0);
+        assert((descriptor_flags & FD_CLOEXEC) != 0);
+        assert((status_flags & O_NONBLOCK) != 0);
+      }
       assert(strcmp(decoded.app_id, "reader.app") == 0);
       (void)close(adopted);
     } else {
@@ -136,8 +142,14 @@ int main(void) {
                                            (uid_t)(getuid() + 1u),
                                            &accepted) == HA_OK);
     assert(accepted >= 0);
-    assert((fcntl(accepted, F_GETFD, 0) & FD_CLOEXEC) != 0);
-    assert((fcntl(accepted, F_GETFL, 0) & O_NONBLOCK) != 0);
+    {
+      int descriptor_flags = fcntl(accepted, F_GETFD, 0);
+      int status_flags = fcntl(accepted, F_GETFL, 0);
+      assert(descriptor_flags >= 0);
+      assert(status_flags >= 0);
+      assert((descriptor_flags & FD_CLOEXEC) != 0);
+      assert((status_flags & O_NONBLOCK) != 0);
+    }
     (void)close(accepted);
     assert(ha_broker_linux_accept_control(listener, getuid(), getgid(),
                                            getuid(), &accepted) == HA_ERR_PERMISSION);
