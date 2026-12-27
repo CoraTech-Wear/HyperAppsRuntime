@@ -55,6 +55,8 @@ ha_status_t ha_module_value_validate(const ha_module_value_t *value) {
       return HA_OK;
     case HA_MODULE_VALUE_BOOL:
       return value->as.boolean_value <= 1u ? HA_OK : HA_ERR_INVALID_ARGUMENT;
+    case HA_MODULE_VALUE_BOOL:
+      return value->as.boolean_value <= 1u ? HA_OK : HA_ERR_INVALID_ARGUMENT;
     case HA_MODULE_VALUE_UTF8:
       if (value->as.utf8.size > HA_MODULE_VALUE_MAX_PAYLOAD)
         return HA_ERR_LIMIT;
