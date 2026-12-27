@@ -1,9 +1,11 @@
 # HyperApps UI Extension Specification v0.1
 
-Status: proposed ABI baseline  
-Scope: optional LVGL-backed shared UI extension for Native HAR and WASM applications.
+Status: proposed optional renderer-backend ABI  
+Scope: optional LVGL-backed renderer extension. This is not the HyperUI public application API; the renderer-neutral HyperUI contract is defined by APP-PLATFORM-ARCH-v0.2.
 
 ## 1. Goals and non-goals
+
+This document specifies one possible LVGL renderer backend boundary only. It does not define HyperUI component semantics, the application-facing UI ABI, or the WASM UI programming model. Applications must target HyperUI; the Runtime may implement its rendering backend using LVGL.
 
 The LVGL implementation is packaged as an optional extension, not linked into Runtime Core. Native HAR applications and WASM applications use one underlying UI service and one display-owning LVGL context.
 
