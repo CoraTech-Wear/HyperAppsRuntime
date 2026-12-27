@@ -1,9 +1,11 @@
 #include "hyperapps/module_codec.h"
 
+#include <float.h>
 #include <string.h>
 
-_Static_assert(sizeof(double) == sizeof(uint64_t),
-               "Module ABI v1 requires 64-bit IEEE-754 double storage");
+_Static_assert(sizeof(double) == sizeof(uint64_t) && FLT_RADIX == 2 &&
+                   DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,
+               "Module ABI v1 requires IEEE-754 binary64 double");
 
 static void ha_module_write_u32(uint8_t *out, uint32_t value)
 {
