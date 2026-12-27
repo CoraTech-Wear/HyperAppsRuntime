@@ -128,10 +128,6 @@ HA_API ha_status_t ha_module_call_validate(const ha_module_call_t *call);
 typedef const ha_module_client_api_v1_t *(*ha_module_get_client_api_v1_fn)(
     uint32_t requested_abi);
 
-/* Validate local ABI objects before they enter the Module Router. */
-ha_status_t ha_module_value_validate(const ha_module_value_t *value);
-ha_status_t ha_module_call_validate(const ha_module_call_t *call);
-
 /*
  * Runtime creates an authenticated client after package/session authorization.
  * Application code cannot construct an authoritative principal or client.
