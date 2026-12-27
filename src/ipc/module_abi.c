@@ -48,12 +48,13 @@ ha_status_t ha_module_value_validate(const ha_module_value_t *value) {
     return HA_ERR_INVALID_ARGUMENT;
   switch ((ha_module_value_type_t)value->type) {
     case HA_MODULE_VALUE_NULL:
-    case HA_MODULE_VALUE_BOOL:
     case HA_MODULE_VALUE_I64:
     case HA_MODULE_VALUE_U64:
     case HA_MODULE_VALUE_F64:
     case HA_MODULE_VALUE_HANDLE:
       return HA_OK;
+    case HA_MODULE_VALUE_BOOL:
+      return value->as.boolean_value <= 1u ? HA_OK : HA_ERR_INVALID_ARGUMENT;
     case HA_MODULE_VALUE_UTF8:
       return valid_utf8((const unsigned char *)value->as.utf8.data,
                         value->as.utf8.size) ? HA_OK : HA_ERR_INVALID_ARGUMENT;
