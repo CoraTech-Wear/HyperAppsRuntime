@@ -46,6 +46,10 @@ endif()
 if(HA_ENABLE_PROCESS_MANAGER)
   list(APPEND HA_CORE_SOURCES
     src/platform/linux/process_supervisor.c
+  )
+endif()
+if(HA_ENABLE_PROCESS_MANAGER OR HA_BUILD_DAEMON)
+  list(APPEND HA_CORE_SOURCES
     src/platform/linux/secure_random.c
   )
 endif()
