@@ -19,6 +19,9 @@ extern "C" {
  */
 #define HA_MODULE_CODEC_V1_HEADER_SIZE 2u
 #define HA_MODULE_CODEC_V1_VALUE_HEADER_SIZE 5u
+#define HA_MODULE_CODEC_V1_MAX_ENCODED_SIZE \
+  (HA_MODULE_CALL_MAX_PAYLOAD + HA_MODULE_VALUE_MAX_COUNT * \
+   HA_MODULE_CODEC_V1_VALUE_HEADER_SIZE + HA_MODULE_CODEC_V1_HEADER_SIZE)
 
 ha_status_t ha_module_values_encode_v1(
     const ha_module_value_t *values, uint32_t value_count,
