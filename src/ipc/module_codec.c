@@ -103,6 +103,7 @@ static ha_status_t ha_module_value_payload(
       *size = 8u;
       break;
     case HA_MODULE_VALUE_UTF8:
+      if (value->as.utf8.size > HA_MODULE_VALUE_MAX_PAYLOAD) return HA_ERR_LIMIT;
       if (value->as.utf8.size > 0u && value->as.utf8.data == NULL)
         return HA_ERR_INVALID_ARGUMENT;
       if (value->as.utf8.size > 0u &&
@@ -113,6 +114,7 @@ static ha_status_t ha_module_value_payload(
       *size = value->as.utf8.size;
       break;
     case HA_MODULE_VALUE_BYTES:
+      if (value->as.bytes.size > HA_MODULE_VALUE_MAX_PAYLOAD) return HA_ERR_LIMIT;
       if (value->as.bytes.size > 0u && value->as.bytes.data == NULL)
         return HA_ERR_INVALID_ARGUMENT;
       *data = (const uint8_t *)value->as.bytes.data;
@@ -150,7 +152,10 @@ ha_status_t ha_module_values_encode_v1(
       return HA_ERR_INVALID_ARGUMENT;
     status = ha_module_value_payload(&values[i], &payload, &payload_size, scalar);
     if (status != HA_OK) return status;
-    if ((size_t)payload_size > output_capacity - offset ||
+    if (payload_size > HA_MODULE_VALUE_MAX_PAYLOAD ||
+        offset > (size_t)HA_MODULE_CODEC_V1_MAX_ENCODED_SIZE -
+                     HA_MODULE_CODEC_V1_VALUE_HEADER_SIZE - (size_t)payload_size ||
+        (size_t)payload_size > output_capacity - offset ||
         output_capacity - offset - (size_t)payload_size <
             HA_MODULE_CODEC_V1_VALUE_HEADER_SIZE)
       return HA_ERR_LIMIT;
@@ -176,6 +181,8 @@ ha_status_t ha_module_values_decode_v1(
   size_t offset = HA_MODULE_CODEC_V1_HEADER_SIZE;
   if (input == NULL || out_value_count == NULL || input_size < 2u)
     return HA_ERR_INVALID_ARGUMENT;
+  if (input_size > (size_t)HA_MODULE_CODEC_V1_MAX_ENCODED_SIZE)
+    return HA_ERR_LIMIT;
   count = ((uint32_t)input[0] << 8) | (uint32_t)input[1];
   if (count > HA_MODULE_VALUE_MAX_COUNT || count > value_capacity ||
       (count > 0u && values == NULL)) return HA_ERR_LIMIT;
@@ -190,6 +197,7 @@ ha_status_t ha_module_values_decode_v1(
     type = input[offset];
     length = ha_module_read_u32(input + offset + 1u);
     offset += HA_MODULE_CODEC_V1_VALUE_HEADER_SIZE;
+    if (length > HA_MODULE_VALUE_MAX_PAYLOAD) return HA_ERR_LIMIT;
     if ((size_t)length > input_size - offset) return HA_ERR_INVALID_ARGUMENT;
     payload = input + offset;
     memset(&decoded, 0, sizeof(decoded));
