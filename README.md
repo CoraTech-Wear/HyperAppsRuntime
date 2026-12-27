@@ -10,7 +10,7 @@ The Core does not require a JavaScript engine, browser engine, or a specific ren
 - **Hybrid isolation:** trusted lightweight system modules may be Daemon-resident; application business services default to separate managed processes.
 - **Service-based sharing:** multiple authorized apps reuse a service instance rather than each loading a copy of its business native library.
 - **On-demand lifecycle:** services start when requested and are reclaimed after an idle period only when no active work or references remain.
-- **WASM-first applications:** pure-WASM HARs are valid; mixed HARs may include Native process services.
+- **Native and WASM applications:** pure-WASM, pure-Native and mixed HARs are valid; both Native and WASM use HyperUI.
 - **Control/data separation:** bounded JSON messages carry control and metadata; file handles and chunked channels carry bulk data.
 - **Portable Core:** C11, explicit allocator, bounded queues, optional platform services, no HyperFile dependency.
 
