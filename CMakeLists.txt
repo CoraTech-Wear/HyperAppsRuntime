@@ -27,6 +27,7 @@ set(HA_CORE_SOURCES
   src/ipc/broker_control.c
   src/ipc/module_abi.c
   src/ipc/module_codec.c
+  src/ipc/module_envelope.c
   src/service/service.c
   src/service/router.c
   src/service/policy.c
@@ -105,6 +106,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_module_codec_tests tests/unit/test_module_codec.c)
   target_link_libraries(ha_module_codec_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-module-codec COMMAND ha_module_codec_tests)
+  add_executable(ha_module_envelope_tests tests/unit/test_module_envelope.c)
+  target_link_libraries(ha_module_envelope_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-envelope COMMAND ha_module_envelope_tests)
   add_executable(ha_module_router_tests tests/unit/test_module_router.c)
   target_link_libraries(ha_module_router_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-module-router COMMAND ha_module_router_tests)
