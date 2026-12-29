@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "hyperapps/runtime.h"
+#include "hyperapps/module_abi.h"
 
 #ifdef __cplusplus
 extern "C" {
