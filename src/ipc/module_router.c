@@ -103,8 +103,18 @@ ha_status_t ha_module_router_resolve(
         strcmp(candidate->interface_id, call->interface_id) != 0 ||
         strcmp(candidate->method_id, call->method_id) != 0)
       continue;
-    if (best == NULL || candidate->interface_minor > best->interface_minor)
+    if (best == NULL || candidate->interface_minor > best->interface_minor) {
       best = candidate;
+      continue;
+    }
+    /*
+     * Two providers offering the same best compatible interface version are
+     * ambiguous. Do not make provider selection depend on registration order.
+     * A future manifest dependency binding may select a provider explicitly.
+     */
+    if (candidate->interface_minor == best->interface_minor &&
+        strcmp(candidate->provider_app_id, best->provider_app_id) != 0)
+      return HA_ERR_BUSY;
   }
   if (best == NULL) return HA_ERR_NOT_FOUND;
   status = router->authorize(router->authorize_context,
