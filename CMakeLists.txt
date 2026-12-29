@@ -35,7 +35,6 @@ set(HA_CORE_SOURCES
   src/ipc/haip.c
   src/ipc/haip_message.c
   src/ipc/haip_session.c
-  src/ipc/module_codec.c
   src/ipc/module_router.c
 )
 
@@ -158,9 +157,9 @@ if(HA_BUILD_TESTS)
     target_link_libraries(ha_haip_unix_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-unix COMMAND ha_haip_unix_tests)
     add_executable(ha_haip_unix_server_tests tests/unit/test_haip_unix_server.c)
-    add_test(NAME runtime-haip-unix-server COMMAND ha_haip_unix_server_tests)
-    target_link_libraries(ha_haip_unix_server_tests PRIVATE HyperAppsRuntime::Core)
     add_executable(ha_haip_connection_manager_tests tests/unit/test_haip_connection_manager.c)
+    target_link_libraries(ha_haip_unix_server_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-haip-unix-server COMMAND ha_haip_unix_server_tests)
     target_link_libraries(ha_haip_connection_manager_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-connection-manager COMMAND ha_haip_connection_manager_tests)
     add_executable(ha_launch_broker_linux_tests tests/unit/test_launch_broker_linux.c)
