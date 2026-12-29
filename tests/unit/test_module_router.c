@@ -21,7 +21,7 @@ static void completion(void *user_data, ha_module_request_id_t request_id,
 
 int main(void) {
   ha_module_router_t router;
-  ha_module_route_t storage[4], route, resolved;
+  ha_module_route_t storage[4], route, alternate, resolved;
   ha_module_call_t call;
   unsigned authorization_calls = 0u;
   memset(&route, 0, sizeof(route));
@@ -57,6 +57,26 @@ int main(void) {
   call.interface_minor_min = 3u;
   assert(ha_module_router_resolve(&router, "org.example.client", &call,
                                   &resolved) == HA_ERR_NOT_FOUND);
+
+  /* Equal-best providers are rejected rather than selected by insertion order. */
+  memset(&alternate, 0, sizeof(alternate));
+  strcpy(alternate.provider_app_id, "org.example.provider2");
+  strcpy(alternate.interface_id, "org.example.codec");
+  strcpy(alternate.method_id, "decode");
+  alternate.interface_major = 1u;
+  alternate.interface_minor = 2u;
+  alternate.registered = 1u;
+  assert(ha_module_router_register(&router, &alternate) == HA_OK);
+  call.interface_minor_min = 1u;
+  assert(ha_module_router_resolve(&router, "org.example.client", &call,
+                                  &resolved) == HA_ERR_BUSY);
+  assert(authorization_calls == 2u);
+
+  assert(ha_module_router_unregister_provider(&router,
+      "org.example.provider2") == HA_OK);
+  assert(ha_module_router_resolve(&router, "org.example.client", &call,
+                                  &resolved) == HA_OK);
+  assert(authorization_calls == 3u);
   assert(ha_module_router_unregister_provider(&router,
       "org.example.provider") == HA_OK);
   assert(ha_module_router_unregister_provider(&router,
