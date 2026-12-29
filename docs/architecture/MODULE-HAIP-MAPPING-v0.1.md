@@ -1,0 +1,50 @@
+# Module ABI over HAIP v0.1
+
+**Status:** Transport mapping proposal for the v1 implementation slice  
+**Scope:** Local Native/WASM module RPC over the existing HAIP v0.1 JSON stream  
+**Non-goal:** Defining the future bulk-data channel
+
+## 1. Existing protocol boundary
+
+HAIP v0.1 frames one UTF-8 JSON value with a four-byte big-endian length prefix. Its message envelope already carries the authenticated session ID, request ID, message type, service ID, method ID, and a generic JSON `data` value.
+
+Module Envelope v1 is a separate binary format with its own 24-byte header and opaque payload. It MUST NOT be copied as raw bytes into a JSON string, nor may its 24-byte header be added as a second frame around HAIP. The transport adapter is responsible for translating between the two representations.
+
+## 2. Message mapping
+
+| Module Envelope kind | HAIP message type | Required HAIP fields |
+|---|---|---|
+| CALL | REQUEST | session, request ID, service/interface ID, method ID, data |
+| RESPONSE | RESPONSE | session, request ID, data |
+| CANCEL | CANCEL | session, request ID |
+| EVENT | EVENT | session, request ID, service/interface ID, event/method ID, data |
+
+The Module Envelope request ID and HAIP request ID MUST be identical. The adapter MUST reject zero IDs and mismatches. Session IDs are supplied by the authenticated HAIP session layer; they are never taken from application payloads.
+
+For CALL and EVENT, HAIP `service` carries the Module ABI interface ID and `method` carries the method/event ID. The trusted Module Router resolves the provider from the authenticated caller and registered routes. A client-supplied provider app ID is not part of this mapping and MUST NOT select a provider.
+
+## 3. Payload representation
+
+For the current JSON-only HAIP transport, the Module Envelope v1 byte sequence is represented as a single base64 JSON string in HAIP `data`. This preserves the Module Envelope's versioned semantics without exposing C structures or pointers and avoids introducing another framing layer.
+
+The adapter MUST:
+- validate the binary envelope before encoding;
+- strictly decode base64 (reject invalid alphabet, padding, and non-canonical trailing bits);
+- validate the decoded Module Envelope before returning it;
+- require the HAIP and Module Envelope message kinds and request IDs to agree;
+- enforce both `HAIP_DEFAULT_MAX_FRAME_SIZE` and `HA_MODULE_ENVELOPE_V1_MAX_PAYLOAD`;
+- reject payloads whose base64 expansion plus JSON metadata exceeds the HAIP frame limit;
+- treat decoded payload storage as caller-owned and document its lifetime.
+
+This means the JSON-over-HAIP path has a lower maximum binary payload than the Module Envelope format's theoretical limit. Large byte arrays and streams MUST use opaque Runtime data handles / a separately negotiated bulk-data transport in a later milestone; they must not bypass HAIP limits.
+
+## 4. Error handling
+
+Malformed or mismatched transport messages fail closed with `HA_ERR_INVALID_ARGUMENT`, `HA_ERR_ABI_MISMATCH`, or `HA_ERR_LIMIT` as appropriate. Authentication and authorization remain the responsibility of the HAIP session and Module Router layers. The adapter does not authenticate a peer, authorize an interface, or infer caller identity from JSON.
+
+## 5. Implementation sequence
+
+1. Add a host-neutral adapter API that maps Module Envelope v1 to/from HAIP message values.
+2. Add strict base64 and cross-layer consistency tests, including type and request-ID mismatches and frame-size boundaries.
+3. Integrate adapter calls into daemon request dispatch only after the transport/session lifecycle is defined.
+4. Add negotiated bulk-data handles/channels before claiming full 1 MiB payload support.
