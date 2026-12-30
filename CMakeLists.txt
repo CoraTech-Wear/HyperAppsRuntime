@@ -28,6 +28,7 @@ set(HA_CORE_SOURCES
   src/ipc/module_abi.c
   src/ipc/module_codec.c
   src/ipc/module_envelope.c
+  src/ipc/module_haip_adapter.c
   src/service/service.c
   src/service/router.c
   src/service/policy.c
@@ -109,6 +110,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_module_envelope_tests tests/unit/test_module_envelope.c)
   target_link_libraries(ha_module_envelope_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-module-envelope COMMAND ha_module_envelope_tests)
+  add_executable(ha_module_haip_adapter_tests tests/unit/test_module_haip_adapter.c)
+  target_link_libraries(ha_module_haip_adapter_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-haip-adapter COMMAND ha_module_haip_adapter_tests)
   add_executable(ha_module_router_tests tests/unit/test_module_router.c)
   target_link_libraries(ha_module_router_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-module-router COMMAND ha_module_router_tests)
