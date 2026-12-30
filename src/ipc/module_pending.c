@@ -14,12 +14,29 @@ static int valid_id(const char *value) {
   return i > 0u && i <= HA_MODULE_PROVIDER_ID_MAX;
 }
 
-static void finish(ha_module_pending_entry_t *entry, ha_status_t status) {
+static int valid_status(ha_status_t status) {
+  return status == HA_OK || status == HA_ERR_INVALID_ARGUMENT ||
+      status == HA_ERR_NOT_SUPPORTED || status == HA_ERR_NO_MEMORY ||
+      status == HA_ERR_BUSY || status == HA_ERR_TIMEOUT ||
+      status == HA_ERR_PERMISSION || status == HA_ERR_IO ||
+      status == HA_ERR_INTERNAL || status == HA_ERR_BAD_STATE ||
+      status == HA_ERR_ABI_MISMATCH || status == HA_ERR_LIMIT ||
+      status == HA_ERR_NOT_FOUND || status == HA_ERR_CANCELLED ||
+      status == HA_ERR_DISCONNECTED;
+}
+
+static void finish(ha_module_pending_t *pending,
+                   ha_module_pending_entry_t *entry, ha_status_t status,
+                   int send_cancel) {
   ha_module_result_t result;
   ha_module_completion_fn callback = entry->completion;
   void *user_data = entry->user_data;
   ha_module_request_id_t request_id = entry->request_id;
+  char provider[HA_MODULE_PROVIDER_ID_MAX + 1u];
+  memcpy(provider, entry->provider_app_id, sizeof(provider));
   memset(entry, 0, sizeof(*entry));
+  if (send_cancel && pending->cancel_dispatch != NULL)
+    pending->cancel_dispatch(pending->cancel_context, provider, request_id);
   if (callback != NULL) {
     memset(&result, 0, sizeof(result));
     result.struct_size = (uint32_t)sizeof(result);
@@ -80,7 +97,8 @@ ha_status_t ha_module_pending_complete(
   size_t i;
   if (pending == NULL || pending->initialized == 0u || request_id == 0u ||
       result == NULL || result->struct_size < sizeof(*result) ||
-      result->status != HA_OK || result->value_count > HA_MODULE_VALUE_MAX_COUNT ||
+      !valid_status(result->status) ||
+      result->value_count > HA_MODULE_VALUE_MAX_COUNT ||
       (result->value_count != 0u && result->values == NULL))
     return HA_ERR_INVALID_ARGUMENT;
   for (i = 0u; i < pending->capacity; ++i) {
@@ -108,7 +126,7 @@ ha_status_t ha_module_pending_cancel(
       memcpy(provider, entry->provider_app_id, sizeof(provider));
       if (pending->cancel_dispatch != NULL)
         pending->cancel_dispatch(pending->cancel_context, provider, request_id);
-      finish(entry, HA_ERR_CANCELLED);
+      finish(pending, entry, HA_ERR_CANCELLED, 1);
       return HA_OK;
     }
   }
@@ -122,12 +140,7 @@ size_t ha_module_pending_expire(ha_module_pending_t *pending, uint64_t now_ms) {
     ha_module_pending_entry_t *entry = &pending->entries[i];
     if (entry->active != 0u && entry->deadline_monotonic_ms != 0u &&
         entry->deadline_monotonic_ms <= now_ms) {
-      char provider[HA_MODULE_PROVIDER_ID_MAX + 1u];
-      ha_module_request_id_t request_id = entry->request_id;
-      memcpy(provider, entry->provider_app_id, sizeof(provider));
-      if (pending->cancel_dispatch != NULL)
-        pending->cancel_dispatch(pending->cancel_context, provider, request_id);
-      finish(entry, HA_ERR_TIMEOUT);
+      finish(pending, entry, HA_ERR_TIMEOUT, 1);
       ++count;
     }
   }
@@ -143,7 +156,7 @@ size_t ha_module_pending_provider_stopped(
     ha_module_pending_entry_t *entry = &pending->entries[i];
     if (entry->active != 0u &&
         strcmp(entry->provider_app_id, provider_app_id) == 0) {
-      finish(entry, HA_ERR_DISCONNECTED);
+      finish(pending, entry, HA_ERR_DISCONNECTED, 0);
       ++count;
     }
   }
