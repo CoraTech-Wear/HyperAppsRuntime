@@ -38,6 +38,7 @@ set(HA_CORE_SOURCES
   src/ipc/haip_message.c
   src/ipc/haip_session.c
   src/ipc/module_router.c
+  src/ipc/module_pending.c
 )
 
 if(HA_ENABLE_PROCESS_MANAGER AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -116,6 +117,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_module_router_tests tests/unit/test_module_router.c)
   target_link_libraries(ha_module_router_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-module-router COMMAND ha_module_router_tests)
+  add_executable(ha_module_pending_tests tests/unit/test_module_pending.c)
+  target_link_libraries(ha_module_pending_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-pending COMMAND ha_module_pending_tests)
   add_executable(ha_ui_abi_tests tests/unit/test_ui_abi.c)
   target_include_directories(ha_ui_abi_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   add_test(NAME runtime-ui-abi COMMAND ha_ui_abi_tests)
