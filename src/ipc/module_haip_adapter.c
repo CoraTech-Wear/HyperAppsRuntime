@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-static const char b64[] =
+static const char b64_alphabet[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 static int b64_value(unsigned char ch) {
@@ -14,32 +14,25 @@ static int b64_value(unsigned char ch) {
   return -1;
 }
 
-static size_t b64_encoded_size(size_t size) {
-  return ((size + 2u) / 3u) * 4u;
-}
-
 static ha_status_t b64_encode_json(const uint8_t *src, size_t size,
                                    char *out, size_t cap, size_t *used) {
-  size_t i = 0u, n = 0u, need;
+  size_t i = 0u, n = 0u, encoded_size;
   if (src == NULL || out == NULL || used == NULL) return HA_ERR_INVALID_ARGUMENT;
-  need = b64_encoded_size(size);
-  if (need > cap || cap - need < 2u) return HA_ERR_LIMIT;
+  if (size > (SIZE_MAX - 2u) / 4u * 3u) return HA_ERR_LIMIT;
+  encoded_size = ((size + 2u) / 3u) * 4u;
+  if (encoded_size > cap || cap - encoded_size < 2u) return HA_ERR_LIMIT;
   out[n++] = '"';
   while (i < size) {
+    size_t remain = size - i;
     uint32_t a = src[i++];
-    uint32_t b = i < size ? src[i++] : 0u;
-    uint32_t c = i < size ? src[i++] : 0u;
+    uint32_t b = remain > 1u ? src[i++] : 0u;
+    uint32_t c = remain > 2u ? src[i++] : 0u;
     uint32_t v = (a << 16) | (b << 8) | c;
-    out[n++] = b64[(v >> 18) & 63u];
-    out[n++] = b64[(v >> 12) & 63u];
-    out[n++] = (i - 1u <= size && i >= 2u && (i - 1u == size))
-                   ? '=' : b64[(v >> 6) & 63u];
-    out[n++] = (i == size && (size % 3u) == 1u)
-                   ? '=' : b64[v & 63u];
+    out[n++] = b64_alphabet[(v >> 18) & 63u];
+    out[n++] = b64_alphabet[(v >> 12) & 63u];
+    out[n++] = remain > 1u ? b64_alphabet[(v >> 6) & 63u] : '=';
+    out[n++] = remain > 2u ? b64_alphabet[v & 63u] : '=';
   }
-  /* Replace padding deterministically for the final partial quantum. */
-  if ((size % 3u) == 1u) { out[n - 2u] = '='; out[n - 1u] = '='; }
-  else if ((size % 3u) == 2u) out[n - 1u] = '=';
   out[n++] = '"';
   *used = n;
   return HA_OK;
@@ -51,21 +44,25 @@ static ha_status_t b64_decode_json(const char *src, size_t size,
   if (src == NULL || out == NULL || used == NULL || size < 2u ||
       src[0] != '"' || src[size - 1u] != '"') return HA_ERR_INVALID_ARGUMENT;
   chars = size - 2u;
-  if ((chars % 4u) != 0u) return HA_ERR_INVALID_ARGUMENT;
-  if ((chars / 4u) * 3u > cap + 2u) return HA_ERR_LIMIT;
+  if (chars == 0u || (chars % 4u) != 0u) return HA_ERR_INVALID_ARGUMENT;
+  if ((chars / 4u) > (SIZE_MAX / 3u)) return HA_ERR_LIMIT;
+  if ((chars / 4u) * 3u > cap + (cap <= SIZE_MAX - 2u ? 2u : 0u))
+    return HA_ERR_LIMIT;
   for (i = 1u; i + 1u < size; i += 4u) {
     int a = b64_value((unsigned char)src[i]);
     int b = b64_value((unsigned char)src[i + 1u]);
     int c = src[i + 2u] == '=' ? -2 : b64_value((unsigned char)src[i + 2u]);
     int d = src[i + 3u] == '=' ? -2 : b64_value((unsigned char)src[i + 3u]);
-    uint32_t v;
     int last = (i + 4u == size - 1u);
+    uint32_t v;
     if (a < 0 || b < 0 || c == -1 || d == -1 ||
         (!last && (c < 0 || d < 0)) || (c == -2 && d != -2) ||
-        (c == -2 && (b & 15) != 0) || (d == -2 && c >= 0 && (c & 3) != 0))
+        (c == -2 && (b & 15) != 0) ||
+        (d == -2 && c >= 0 && (c & 3) != 0))
       return HA_ERR_INVALID_ARGUMENT;
     v = ((uint32_t)a << 18) | ((uint32_t)b << 12) |
-        ((uint32_t)(c < 0 ? 0 : c) << 6) | (uint32_t)(d < 0 ? 0 : d);
+        ((uint32_t)(c < 0 ? 0 : c) << 6) |
+        (uint32_t)(d < 0 ? 0 : d);
     if (n >= cap) return HA_ERR_LIMIT;
     out[n++] = (uint8_t)(v >> 16);
     if (c >= 0) {
@@ -144,14 +141,6 @@ ha_status_t ha_module_haip_decode(
   if (msg == NULL || storage == NULL || out == NULL ||
       msg->session_id == 0u || msg->data_json == NULL)
     return HA_ERR_INVALID_ARGUMENT;
-  switch (msg->type) {
-    case HAIP_MSG_REQUEST: expected = HAIP_MSG_REQUEST; break;
-    case HAIP_MSG_RESPONSE: expected = HAIP_MSG_RESPONSE; break;
-    case HAIP_MSG_CANCEL: expected = HAIP_MSG_CANCEL; break;
-    case HAIP_MSG_EVENT: expected = HAIP_MSG_EVENT; break;
-    default: return HA_ERR_NOT_SUPPORTED;
-  }
-  (void)expected;
   st = b64_decode_json(msg->data_json, msg->data_json_size,
                        storage, storage_cap, &wire_size);
   if (st != HA_OK) return st;
