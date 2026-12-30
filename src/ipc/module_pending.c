@@ -122,10 +122,6 @@ ha_status_t ha_module_pending_cancel(
   for (i = 0u; i < pending->capacity; ++i) {
     ha_module_pending_entry_t *entry = &pending->entries[i];
     if (entry->active != 0u && entry->request_id == request_id) {
-      char provider[HA_MODULE_PROVIDER_ID_MAX + 1u];
-      memcpy(provider, entry->provider_app_id, sizeof(provider));
-      if (pending->cancel_dispatch != NULL)
-        pending->cancel_dispatch(pending->cancel_context, provider, request_id);
       finish(pending, entry, HA_ERR_CANCELLED, 1);
       return HA_OK;
     }
