@@ -44,6 +44,14 @@ int main(void) {
   assert(ha_module_pending_complete(&pending, 1u, &result) == HA_OK);
   assert(state.completions == 1u && state.last_status == HA_OK);
 
+  /* Provider errors are valid completions too, not malformed results. */
+  result.status = HA_ERR_PERMISSION;
+  assert(ha_module_pending_add(&pending, 5u, "org.example.client",
+      "org.example.provider", 0u, complete, &state) == HA_OK);
+  assert(ha_module_pending_complete(&pending, 5u, &result) == HA_OK);
+  assert(state.last_status == HA_ERR_PERMISSION);
+  result.status = HA_OK;
+
   assert(ha_module_pending_add(&pending, 2u, "org.example.client",
       "org.example.provider", 100u, complete, &state) == HA_OK);
   assert(ha_module_pending_expire(&pending, 99u) == 0u);
