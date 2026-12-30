@@ -10,6 +10,8 @@ int main(void) {
   ha_module_envelope_t env, decoded;
   haip_message_t msg;
   static const uint8_t payload[] = {0x00u, 0x7fu, 0xffu, 0x42u};
+  static const char malformed_base64[] = "\"AAAA====\"";
+  uint8_t tiny_storage[8];
 
   memset(&env, 0, sizeof(env));
   env.kind = HA_MODULE_MESSAGE_CALL;
@@ -35,5 +37,14 @@ int main(void) {
   msg.type = HAIP_MSG_EVENT;
   assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
          HA_ERR_ABI_MISMATCH);
+  msg.type = HAIP_MSG_REQUEST;
+  msg.data_json = malformed_base64;
+  msg.data_json_size = sizeof(malformed_base64) - 1u;
+  assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
+         HA_ERR_INVALID_ARGUMENT);
+  msg.data_json = data_json;
+  msg.data_json_size = strlen(data_json);
+  assert(ha_module_haip_decode(&msg, tiny_storage, sizeof(tiny_storage), &decoded) ==
+         HA_ERR_LIMIT);
   return 0;
 }
