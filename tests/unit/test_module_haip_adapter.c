@@ -46,5 +46,24 @@ int main(void) {
   msg.data_json_size = strlen(data_json);
   assert(ha_module_haip_decode(&msg, tiny_storage, sizeof(tiny_storage), &decoded) ==
          HA_ERR_LIMIT);
+
+  /* RESPONSE frames must not smuggle provider-routing metadata. */
+  memset(&env, 0, sizeof(env));
+  env.kind = HA_MODULE_MESSAGE_RESPONSE;
+  env.request_id = 88u;
+  assert(ha_module_envelope_encode_v1(&env, wire, sizeof(wire), &wire_size) == HA_OK);
+  assert(ha_module_haip_encode(wire, wire_size, 9u, NULL, NULL,
+      data_json, sizeof(data_json), json, sizeof(json), &json_size) == HA_OK);
+  assert(haip_message_decode(json, json_size, &msg) == HA_OK);
+  assert(msg.type == HAIP_MSG_RESPONSE && msg.service_id[0] == '\\0' &&
+         msg.method[0] == '\\0');
+  assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) == HA_OK);
+  strcpy(msg.service_id, "unexpected");
+  assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
+         HA_ERR_INVALID_ARGUMENT);
+  msg.service_id[0] = '\\0';
+  strcpy(msg.method, "unexpected");
+  assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
+         HA_ERR_INVALID_ARGUMENT);
   return 0;
 }
