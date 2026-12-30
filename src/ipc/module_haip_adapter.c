@@ -150,10 +150,17 @@ ha_status_t ha_module_haip_decode(
   if (st != HA_OK || expected != msg->type ||
       decoded.request_id != msg->request_id)
     return HA_ERR_ABI_MISMATCH;
-  if ((decoded.kind == HA_MODULE_MESSAGE_CALL ||
-       decoded.kind == HA_MODULE_MESSAGE_EVENT) &&
-      (msg->service_id[0] == '\0' || msg->method[0] == '\0'))
+  if (decoded.kind == HA_MODULE_MESSAGE_CALL ||
+      decoded.kind == HA_MODULE_MESSAGE_EVENT) {
+    if (msg->service_id[0] == '\0' || msg->method[0] == '\0')
+      return HA_ERR_INVALID_ARGUMENT;
+    if (msg->service_id[HAIP_SERVICE_ID_MAX] != '\0' ||
+        msg->method[HAIP_METHOD_MAX] != '\0')
+      return HA_ERR_INVALID_ARGUMENT;
+  } else if (msg->service_id[0] != '\0' || msg->method[0] != '\0') {
+    /* RESPONSE and CANCEL carry correlation only, never routing metadata. */
     return HA_ERR_INVALID_ARGUMENT;
+  }
   *out = decoded;
   return HA_OK;
 }
