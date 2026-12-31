@@ -7,6 +7,8 @@ int main(void) {
   uint8_t wire[128], decoded_wire[128];
   char data_json[256], json[512];
   size_t wire_size = 0u, json_size = 0u;
+  size_t valid_data_size;
+  const char *valid_data;
   ha_module_envelope_t env, decoded;
   haip_message_t msg;
   static const uint8_t payload[] = {0x00u, 0x7fu, 0xffu, 0x42u};
@@ -25,6 +27,8 @@ int main(void) {
   assert(msg.type == HAIP_MSG_REQUEST && msg.request_id == 77u);
   assert(msg.session_id == 9u && strcmp(msg.service_id, "fs.v1") == 0);
   assert(strcmp(msg.method, "read") == 0);
+  valid_data = msg.data_json;
+  valid_data_size = msg.data_json_size;
   assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) == HA_OK);
   assert(decoded.kind == HA_MODULE_MESSAGE_CALL && decoded.request_id == 77u);
   assert(decoded.payload_size == sizeof(payload));
@@ -42,8 +46,8 @@ int main(void) {
   msg.data_json_size = sizeof(malformed_base64) - 1u;
   assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
          HA_ERR_INVALID_ARGUMENT);
-  msg.data_json = data_json;
-  msg.data_json_size = strlen(data_json);
+  msg.data_json = valid_data;
+  msg.data_json_size = valid_data_size;
   assert(ha_module_haip_decode(&msg, tiny_storage, sizeof(tiny_storage), &decoded) ==
          HA_ERR_LIMIT);
 
@@ -55,13 +59,13 @@ int main(void) {
   assert(ha_module_haip_encode(wire, wire_size, 9u, NULL, NULL,
       data_json, sizeof(data_json), json, sizeof(json), &json_size) == HA_OK);
   assert(haip_message_decode(json, json_size, &msg) == HA_OK);
-  assert(msg.type == HAIP_MSG_RESPONSE && msg.service_id[0] == '\\0' &&
-         msg.method[0] == '\\0');
+  assert(msg.type == HAIP_MSG_RESPONSE && msg.service_id[0] == '\0' &&
+         msg.method[0] == '\0');
   assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) == HA_OK);
   strcpy(msg.service_id, "unexpected");
   assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
          HA_ERR_INVALID_ARGUMENT);
-  msg.service_id[0] = '\\0';
+  msg.service_id[0] = '\0';
   strcpy(msg.method, "unexpected");
   assert(ha_module_haip_decode(&msg, decoded_wire, sizeof(decoded_wire), &decoded) ==
          HA_ERR_INVALID_ARGUMENT);
