@@ -30,7 +30,7 @@ jobs:
           ctest --test-dir build-minimal --output-on-failure
 
   armv7-hardfloat:
-    name: ARMv7 EABI5 hard-float cross-build
+    name: E7Pro ARMv7 hard-float cross-build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,14 +49,48 @@ jobs:
           cmake -S . -B build-armv7-daemon \
             -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/armv7-linux-gnueabihf.cmake \
             -DHA_BUILD_TESTS=OFF -DHA_BUILD_SHARED=OFF \
-            -DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_DAEMON=ON
+            -DHA_ENABLE_UNIX_SOCKET=ON -DHA_ENABLE_PROCESS_MANAGER=ON \
+            -DHA_BUILD_DAEMON=ON
           cmake --build build-armv7-daemon --parallel 2
+      - name: Create E7Pro deployment package
+        run: |
+          cmake --install build-armv7-daemon --prefix "$PWD/e7pro-artifact"
+          mkdir -p e7pro-artifact/config
+          sha256sum e7pro-artifact/bin/hyperapps-runtime > e7pro-artifact/bin/hyperapps-runtime.sha256
+          cat > e7pro-artifact/build-info.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "target": "armv7-linux-gnueabihf",
+            "abi": "EABI5 hard-float",
+            "toolchain": "gcc-arm-linux-gnueabihf",
+            "verification_scope": "ARM ELF ABI only; not E7Pro/uClibc runtime verified",
+            "artifact_status": "CROSS-BUILD PASS / NOT DEVICE VERIFIED"
+          }
+          EOF
+          cat > e7pro-artifact/manifest.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "files": [
+              "bin/hyperapps-runtime",
+              "bin/hyperapps-runtime.sha256",
+              "build-info.json",
+              "config/"
+            ]
+          }
+          EOF
       - name: Verify ARM ELF ABI and dynamic loader
         run: |
           sh scripts/verify-armv7-elf.sh build-armv7-daemon/hyperapps-runtime
+          sh scripts/verify-armv7-elf.sh e7pro-artifact/bin/hyperapps-runtime
           core_object=$(find build-armv7-core -name '*.o' -print -quit)
           test -n "$core_object"
           sh scripts/verify-armv7-elf.sh "$core_object"
+      - name: Upload E7Pro cross-build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: e7pro-artifact-${{ github.sha }}
+          path: e7pro-artifact
+          if-no-files-found: error
       - name: Report toolchain sysroot and libc baseline
         run: |
           arm-linux-gnueabihf-gcc -dumpmachine

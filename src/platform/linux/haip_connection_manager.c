@@ -24,8 +24,12 @@ static int haip_manager_valid_app_id(const char *value) {
   return 1;
 }
 
-static void haip_manager_close_slot(haip_connection_slot_t *slot) {
-  if (slot->fd >= 0) (void)close(slot->fd);
+static void haip_manager_close_slot(haip_connection_manager_t *manager,
+                                     size_t slot_index,
+                                     haip_connection_slot_t *slot,
+                                     haip_connection_close_reason_t reason) {
+  if (slot->fd < 0) return;
+  (void)close(slot->fd);
   slot->fd = -1;
   slot->tx_active = 0u;
   memset(&slot->peer, 0, sizeof(slot->peer));
@@ -35,6 +39,9 @@ static void haip_manager_close_slot(haip_connection_slot_t *slot) {
   if (slot->rx_storage != NULL && slot->rx_capacity > 0u) {
     (void)haip_unix_rx_init(&slot->rx, slot->rx_storage,
                             slot->rx_capacity, slot->rx.max_frame_size);
+  }
+  if (manager != NULL && manager->on_close != NULL) {
+    manager->on_close(manager->close_callback_context, manager, slot_index, reason);
   }
 }
 
@@ -92,6 +99,8 @@ ha_status_t haip_connection_manager_init(
   manager->resolve_identity = resolve_identity;
   manager->generate_session_id = generate_session_id;
   manager->on_message = on_message;
+  manager->on_close = NULL;
+  manager->close_callback_context = NULL;
   manager->callback_context = callback_context;
   manager->listener_backoff = 0u;
   return HA_OK;
@@ -150,11 +159,29 @@ ha_status_t haip_connection_manager_send(haip_connection_manager_t *manager,
   if (slot->tx_active != 0u) return HA_ERR_BUSY;
   status = haip_message_encode(message, slot->tx_storage,
                                slot->tx_capacity, &encoded_size);
-  if (status != HA_OK) return status;
+  if (status != HA_OK) {
+    haip_manager_close_slot(manager, slot_index, slot,
+                            HAIP_CONNECTION_CLOSED_PROTOCOL_ERROR);
+    return status;
+  }
   status = haip_unix_tx_init(&slot->tx, slot->tx_storage, encoded_size,
                              manager->max_frame_size);
-  if (status != HA_OK) return status;
+  if (status != HA_OK) {
+    haip_manager_close_slot(manager, slot_index, slot,
+                            HAIP_CONNECTION_CLOSED_SEND_ERROR);
+    return status;
+  }
   slot->tx_active = 1u;
+  return HA_OK;
+}
+
+ha_status_t haip_connection_manager_set_close_callback(
+    haip_connection_manager_t *manager,
+    haip_connection_close_fn callback,
+    void *context) {
+  if (manager == NULL) return HA_ERR_INVALID_ARGUMENT;
+  manager->on_close = callback;
+  manager->close_callback_context = context;
   return HA_OK;
 }
 
@@ -283,7 +310,10 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
     haip_connection_slot_t *slot = &manager->slots[slot_index];
     if (slot->fd < 0) continue;
     if ((events & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
-      haip_manager_close_slot(slot);
+      haip_connection_close_reason_t reason =
+          (events & POLLHUP) != 0 ? HAIP_CONNECTION_CLOSED_EOF :
+          HAIP_CONNECTION_CLOSED_POLL_ERROR;
+      haip_manager_close_slot(manager, slot_index, slot, reason);
       processed++;
       continue;
     }
@@ -293,7 +323,8 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
         slot->tx_active = 0u;
         memset(&slot->tx, 0, sizeof(slot->tx));
       } else if (status != HA_ERR_BUSY) {
-        haip_manager_close_slot(slot);
+        haip_manager_close_slot(manager, slot_index, slot,
+                                HAIP_CONNECTION_CLOSED_SEND_ERROR);
       }
       processed++;
       continue;
@@ -303,9 +334,15 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
       ha_status_t status = haip_unix_rx_read(slot->fd, &slot->rx, &frame_size);
       if (status == HA_OK) {
         status = haip_manager_handle_frame(manager, slot_index, frame_size);
-        if (status != HA_OK) haip_manager_close_slot(slot);
+        if (status != HA_OK) {
+          haip_manager_close_slot(manager, slot_index, slot,
+                                  HAIP_CONNECTION_CLOSED_PROTOCOL_ERROR);
+        }
       } else if (status != HA_ERR_BUSY) {
-        haip_manager_close_slot(slot);
+        haip_connection_close_reason_t reason =
+            status == HA_ERR_DISCONNECTED ? HAIP_CONNECTION_CLOSED_EOF :
+            HAIP_CONNECTION_CLOSED_RECEIVE_ERROR;
+        haip_manager_close_slot(manager, slot_index, slot, reason);
       }
       processed++;
     }
@@ -319,7 +356,8 @@ ha_status_t haip_connection_manager_close_slot(
       slot_index >= manager->slot_count) {
     return HA_ERR_INVALID_ARGUMENT;
   }
-  haip_manager_close_slot(&manager->slots[slot_index]);
+  haip_manager_close_slot(manager, slot_index, &manager->slots[slot_index],
+                          HAIP_CONNECTION_CLOSED_EXPLICIT);
   return HA_OK;
 }
 

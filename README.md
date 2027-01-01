@@ -44,6 +44,9 @@ HyperVM is the WASM execution subsystem. The initial engine is WAMR behind a pri
 - Listener tests cover occupied-path preservation, accept flags, peer credentials, normal cleanup, and replacement-path preservation.
 - Fake-transport Client SDK unit tests plus Core lifecycle tests.
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
+- HAIP connection slots now expose owner-thread close notifications for explicit close, EOF, protocol, send, receive and poll failures.
+- The Linux Daemon can load an installer-protected app registry through `--app-registry-root`, `--app-registry-file`, and `--registry-trusted-uid`; missing or invalid registry configuration remains fail-closed.
+- GitHub Actions publishes a labeled E7Pro ARMv7 deployment artifact with `build-info.json`, `manifest.json`, and binary SHA256 metadata. This remains `NOT DEVICE VERIFIED` until actual E7Pro execution.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
 The trusted app registry **file loader** is implemented, but it is not wired into the Daemon yet; service-level authorization, client connect/reconnect lifecycle, request routing, task service, filesystem/network services, and HyperUI renderer and host adapters are **planned and not yet implemented**. The optional Linux Daemon is currently bootstrap/lifecycle groundwork, not a usable application IPC endpoint: it deliberately rejects all clients until trusted installed-app identity mapping and authorization are implemented. See the GitHub issues for executable milestones.

@@ -14,7 +14,20 @@
 
 typedef struct test_context {
   size_t messages;
+  size_t close_events;
+  haip_connection_close_reason_t last_close_reason;
 } test_context_t;
+
+static void on_close(void *context,
+                     haip_connection_manager_t *manager,
+                     size_t slot_index,
+                     haip_connection_close_reason_t reason) {
+  test_context_t *state = (test_context_t *)context;
+  (void)manager;
+  (void)slot_index;
+  state->close_events++;
+  state->last_close_reason = reason;
+}
 
 static ha_status_t resolve_identity(void *context,
                                     const haip_unix_peer_credentials_t *peer,
@@ -121,6 +134,8 @@ int main(void) {
   assert(haip_connection_manager_init(&manager, &server, &slot, 1u, 2048u,
                                       resolve_identity, generate_session,
                                       on_message, &context) == HA_OK);
+  assert(haip_connection_manager_set_close_callback(
+      &manager, on_close, &context) == HA_OK);
 
   client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
   assert(client_fd >= 0);
@@ -158,6 +173,11 @@ int main(void) {
   assert(received.request_id == 7u);
   assert(received.session_id == message.session_id);
 
+  assert(close(client_fd) == 0);
+  assert(haip_connection_manager_poll_once(&manager, 1000) == HA_OK);
+  assert(slot.fd == -1);
+  assert(context.close_events == 1u);
+  assert(context.last_close_reason == HAIP_CONNECTION_CLOSED_EOF);
   haip_connection_manager_close_all(&manager);
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, broker_pair) == 0);
   /* Direct adoption must reject a descriptor lacking atomic CLOEXEC. */
@@ -177,6 +197,8 @@ int main(void) {
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(slot.fd == -1);
   assert(slot.trusted_app_id[0] == '\0');
+  assert(context.close_events == 1u);
+  assert(context.last_close_reason == HAIP_CONNECTION_CLOSED_EXPLICIT);
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(haip_connection_manager_send(&manager, 0u, &message) == HA_ERR_DISCONNECTED);
   assert(haip_connection_manager_close_slot(&manager, 1u) == HA_ERR_INVALID_ARGUMENT);
@@ -195,7 +217,6 @@ int main(void) {
   assert(strcmp(slot.trusted_app_id, "broker.again") == 0);
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(close(broker_pair[1]) == 0);
-  assert(close(client_fd) == 0);
   assert(haip_unix_server_close(&server) == HA_OK);
   puts("HAIP connection manager tests passed");
   return 0;

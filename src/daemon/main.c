@@ -6,6 +6,7 @@
 #include "hyperapps/haip_connection_manager.h"
 #include "hyperapps/secure_random.h"
 #include "hyperapps/app_registry.h"
+#include "hyperapps/app_registry_loader.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -29,6 +30,8 @@
 #define DAEMON_PATH_CAPACITY 512u
 #define DAEMON_PERMISSION_CAPACITY 64u
 #define DAEMON_APP_REGISTRY_CAPACITY 64u
+#define DAEMON_APP_COMPONENT_CAPACITY 128u
+#define DAEMON_REGISTRY_SCRATCH_SIZE HA_APP_REGISTRY_MAX_FILE_SIZE
 
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
@@ -45,6 +48,11 @@ typedef struct daemon_service_context {
 typedef struct daemon_options {
   char runtime_root[DAEMON_PATH_CAPACITY];
   char socket_path[DAEMON_PATH_CAPACITY];
+  char registry_root[DAEMON_PATH_CAPACITY];
+  char registry_file[HA_APP_REGISTRY_FILE_NAME_MAX + 1u];
+  uint32_t registry_trusted_uid;
+  uint8_t registry_configured;
+  uint8_t registry_uid_configured;
 } daemon_options_t;
 
 static uint64_t monotonic_time_ms(void) {
@@ -71,9 +79,24 @@ static int copy_path(char *destination, size_t capacity, const char *source) {
 static void print_usage(const char *program) {
   (void)fprintf(stdout,
       "Usage: %s [--runtime-root PATH] [--socket-path PATH]\n"
+      "       %s --app-registry-root PATH --app-registry-file NAME --registry-trusted-uid UID\n"
       "       %s --help\n"
       "Runs the Runtime Daemon in the foreground.\n",
-      program, program);
+      program, program, program);
+}
+
+static int parse_u32(const char *text, uint32_t *out) {
+  uint64_t value = 0u;
+  size_t i = 0u;
+  if (text == NULL || text[0] == '\0' || out == NULL) return 0;
+  while (text[i] != '\0') {
+    if (text[i] < '0' || text[i] > '9') return 0;
+    value = value * UINT64_C(10) + (uint64_t)(unsigned)(text[i] - '0');
+    if (value > UINT32_MAX) return 0;
+    ++i;
+  }
+  *out = (uint32_t)value;
+  return 1;
 }
 
 static int parse_options(int argc, char **argv, daemon_options_t *options) {
@@ -97,7 +120,28 @@ static int parse_options(int argc, char **argv, daemon_options_t *options) {
       if (!copy_path(options->socket_path, sizeof(options->socket_path), argv[++i])) return 0;
       continue;
     }
+    if (strcmp(argv[i], "--app-registry-root") == 0 && i + 1 < argc) {
+      if (!copy_path(options->registry_root, sizeof(options->registry_root), argv[++i])) return 0;
+      continue;
+    }
+    if (strcmp(argv[i], "--app-registry-file") == 0 && i + 1 < argc) {
+      if (!copy_path(options->registry_file, sizeof(options->registry_file), argv[++i])) return 0;
+      continue;
+    }
+    if (strcmp(argv[i], "--registry-trusted-uid") == 0 && i + 1 < argc) {
+      if (!parse_u32(argv[++i], &options->registry_trusted_uid)) return 0;
+      options->registry_uid_configured = 1u;
+      continue;
+    }
     return 0;
+  }
+  if (options->registry_root[0] != '\0' ||
+      options->registry_file[0] != '\0' ||
+      options->registry_uid_configured != 0u) {
+    if (options->registry_root[0] == '\0' ||
+        options->registry_file[0] == '\0' ||
+        options->registry_uid_configured == 0u) return 0;
+    options->registry_configured = 1u;
   }
   if (options->socket_path[0] == '\0') {
     written = snprintf(options->socket_path, sizeof(options->socket_path),
@@ -294,6 +338,10 @@ int main(int argc, char **argv) {
   ha_service_permission_t permission_entries[DAEMON_PERMISSION_CAPACITY];
   ha_app_registry_t app_registry;
   ha_app_record_t app_records[DAEMON_APP_REGISTRY_CAPACITY];
+  ha_app_component_t app_components[DAEMON_APP_COMPONENT_CAPACITY];
+  uint8_t app_registry_scratch[DAEMON_REGISTRY_SCRATCH_SIZE];
+  size_t app_count = 0u;
+  size_t component_count = 0u;
   ha_service_router_t service_router;
   daemon_service_context_t service_context;
   haip_unix_server_t server;
@@ -344,6 +392,20 @@ int main(int argc, char **argv) {
                                 DAEMON_APP_REGISTRY_CAPACITY);
   if (status != HA_OK) goto cleanup;
   service_context.app_registry = &app_registry;
+  if (options.registry_configured != 0u) {
+    status = ha_app_registry_load_file(
+        options.registry_root, options.registry_file,
+        options.registry_trusted_uid, &app_registry, app_records,
+        DAEMON_APP_REGISTRY_CAPACITY, app_components,
+        DAEMON_APP_COMPONENT_CAPACITY, &app_count, &component_count,
+        app_registry_scratch, sizeof(app_registry_scratch));
+    if (status != HA_OK) {
+      (void)fprintf(stderr,
+          "runtime: trusted app registry rejected (%d); Broker/ordinary identity mode remains fail-closed\n",
+          status);
+      goto cleanup;
+    }
+  }
 
   if (!install_signal_handlers()) {
     (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
@@ -368,8 +430,15 @@ int main(int argc, char **argv) {
       DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
       resolve_peer_identity, generate_session_id, on_client_message, &service_context);
   if (status != HA_OK) goto cleanup;
-  (void)fprintf(stderr, "runtime: started; socket=%s; no installer app records loaded; clients are rejected until registration is wired\n",
-                options.socket_path);
+  if (options.registry_configured != 0u) {
+    (void)fprintf(stderr,
+        "runtime: started; socket=%s; trusted_app_records=%zu; components=%zu; Broker mode remains disabled\n",
+        options.socket_path, app_count, component_count);
+  } else {
+    (void)fprintf(stderr,
+        "runtime: started; socket=%s; no trusted app registry configured; Broker and ordinary clients remain rejected\n",
+        options.socket_path);
+  }
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
     status = haip_connection_manager_poll_once(&connections, 250);

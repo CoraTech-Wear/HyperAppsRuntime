@@ -45,4 +45,15 @@ if printf '%s\n' "$("$readelf_bin" -l "$elf")" | grep -q 'Requesting program int
   esac
 fi
 
+dynamic=$("$readelf_bin" -d "$elf" 2>/dev/null || true)
+if [ -n "$dynamic" ]; then
+  printf '%s\n' "$dynamic" | grep -E 'glibc_[^ ]+|GLIBC_' && {
+    echo "Unexpected glibc-specific version dependency: $elf" >&2
+    exit 1
+  } || true
+fi
+
+undefined=$("$readelf_bin" -Ws "$elf" 2>/dev/null || true)
+printf '%s\n' "$undefined" | grep -E ' (accept4|pipe2|pthread_|clock_|syscall)@?' | sed 's/^/Target-sensitive symbol: /' || true
+
 echo "Verified ARMv7 EABI5 hard-float ELF: $elf"
