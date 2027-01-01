@@ -73,6 +73,11 @@ static pid_t spawn_daemon(const char *program, const char *root) {
 int main(int argc, char **argv) {
   char template_path[] = "/tmp/ha-daemon-test-XXXXXX";
   char registry_dir[] = "/tmp/ha-daemon-registry-XXXXXX";
+  char native_har_template[] = "/tmp/ha-daemon-har-XXXXXX";
+  char native_app_dir[512];
+  char native_bin_dir[512];
+  char native_manifest[512];
+  char native_script[512];
   char registry_path[512];
   char socket_path[512];
   struct stat info;
@@ -83,6 +88,40 @@ int main(int argc, char **argv) {
   assert(argc == 2);
   assert(mkdtemp(template_path) != NULL);
   assert(mkdtemp(registry_dir) != NULL);
+  assert(mkdtemp(native_har_template) != NULL);
+  (void)snprintf(native_app_dir, sizeof(native_app_dir),
+                 "%s/demo.app", native_har_template);
+  (void)snprintf(native_bin_dir, sizeof(native_bin_dir),
+                 "%s/bin", native_app_dir);
+  assert(mkdir(native_app_dir, 0700) == 0);
+  assert(mkdir(native_bin_dir, 0700) == 0);
+  (void)snprintf(native_manifest, sizeof(native_manifest),
+                 "%s/manifest.txt", native_app_dir);
+  (void)snprintf(native_script, sizeof(native_script),
+                 "%s/bin/demo", native_app_dir);
+  {
+    int fd = open(native_manifest,
+        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    const char manifest[] =
+        "HAPKG 1\n"
+        "APP demo.app 1.0.0\n"
+        "NATIVE demo.component 1 0 bin/demo "
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+        "END 0\n";
+    assert(fd >= 0);
+    assert(write(fd, manifest, sizeof(manifest) - 1u) ==
+           (ssize_t)(sizeof(manifest) - 1u));
+    assert(close(fd) == 0);
+  }
+  {
+    int fd = open(native_script,
+        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0700);
+    const char script[] = "#!/bin/sh\nexit 0\n";
+    assert(fd >= 0);
+    assert(write(fd, script, sizeof(script) - 1u) ==
+           (ssize_t)(sizeof(script) - 1u));
+    assert(close(fd) == 0);
+  }
   (void)snprintf(registry_path, sizeof(registry_path),
                  "%s/apps.registry", registry_dir);
   {
@@ -116,6 +155,7 @@ int main(int argc, char **argv) {
             "--app-registry-root", registry_dir,
             "--app-registry-file", "apps.registry",
             "--registry-trusted-uid", trusted_uid,
+            "--native-har-root", native_har_template,
             (char *)NULL);
       _exit(127);
     }
@@ -136,6 +176,8 @@ int main(int argc, char **argv) {
     haip_message_t welcome;
     haip_message_t ping;
     haip_message_t pong;
+    haip_message_t launch;
+    haip_message_t launch_reply;
     assert(client_fd >= 0);
     memset(&address, 0, sizeof(address));
     address.sun_family = AF_UNIX;
@@ -163,6 +205,23 @@ int main(int argc, char **argv) {
     assert(pong.type == HAIP_MSG_PONG);
     assert(pong.request_id == 42u);
     assert(pong.session_id == welcome.session_id);
+
+    memset(&launch, 0, sizeof(launch));
+    launch.type = HAIP_MSG_REQUEST;
+    launch.request_id = 43u;
+    launch.session_id = welcome.session_id;
+    (void)strncpy(launch.service_id, "runtime.native",
+                  HAIP_SERVICE_ID_MAX);
+    (void)strncpy(launch.method, "launch", HAIP_METHOD_MAX);
+    launch.data_json = "{\"app_id\":\"demo.app\"}";
+    launch.data_json_size = strlen(launch.data_json);
+    send_daemon_message(client_fd, &launch);
+    launch_reply = receive_daemon_message(client_fd);
+    assert(launch_reply.type == HAIP_MSG_RESPONSE);
+    assert(launch_reply.request_id == 43u);
+    assert(launch_reply.session_id == welcome.session_id);
+    assert(launch_reply.data_json != NULL);
+    assert(strstr(launch_reply.data_json, "\"pid\":") != NULL);
     assert(close(client_fd) == 0);
   }
 
@@ -178,6 +237,13 @@ int main(int argc, char **argv) {
   (void)snprintf(socket_path, sizeof(socket_path), "%s/daemon.lock", template_path);
   assert(unlink(socket_path) == 0);
   assert(rmdir(template_path) == 0);
+  assert(unlink(native_script) == 0);
+  assert(rmdir(native_bin_dir) == 0);
+  assert(unlink(native_manifest) == 0);
+  assert(rmdir(native_app_dir) == 0);
+  assert(rmdir(native_har_template) == 0);
+  assert(unlink(registry_path) == 0);
+  assert(rmdir(registry_dir) == 0);
   puts("Runtime Daemon lifecycle integration tests passed");
   return 0;
 }
