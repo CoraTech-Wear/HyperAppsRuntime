@@ -32,6 +32,7 @@ typedef struct ha_module_pending_entry {
 typedef struct ha_module_pending {
   ha_module_pending_entry_t *entries;
   size_t capacity;
+  ha_module_request_id_t next_runtime_request_id;
   ha_module_cancel_dispatch_fn cancel_dispatch;
   void *cancel_context;
   uint8_t initialized;
@@ -42,6 +43,10 @@ HA_API ha_status_t ha_module_pending_init(
     ha_module_pending_t *pending, ha_module_pending_entry_t *storage,
     size_t capacity, ha_module_cancel_dispatch_fn cancel_dispatch,
     void *cancel_context);
+
+/* Allocate a nonzero Runtime-wide ID not currently active in the table. */
+HA_API ha_status_t ha_module_pending_allocate_id(
+    ha_module_pending_t *pending, ha_module_request_id_t *out_request_id);
 
 /*
  * Register after route resolution and before sending the provider CALL.
