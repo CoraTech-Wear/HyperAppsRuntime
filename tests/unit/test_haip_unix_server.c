@@ -102,12 +102,21 @@ int main(void) {
       if (file_fd < 0) break;
       fillers[filler_count++] = file_fd;
     }
-    assert(filler_count > 0u);
+    /*
+     * Some sanitizer runtimes keep every descriptor below max_open_fd busy,
+     * so there may be no holes to fill (filler_count == 0) and the limit
+     * itself is already exhausted. Accept must still report HA_ERR_LIMIT.
+     */
     assert(filler_count < (sizeof(fillers) / sizeof(fillers[0])));
     assert(errno == EMFILE);
     assert(haip_unix_server_accept(&server, &accepted_fd) == HA_ERR_LIMIT);
     assert(accepted_fd == -1);
-    assert(close(fillers[--filler_count]) == 0);
+    if (filler_count > 0u) {
+      assert(close(fillers[--filler_count]) == 0);
+    } else {
+      limited.rlim_cur = (rlim_t)max_open_fd + 2u;
+      assert(setrlimit(RLIMIT_NOFILE, &limited) == 0);
+    }
     assert(haip_unix_server_accept(&server, &accepted_fd) == HA_OK);
     assert(close(accepted_fd) == 0);
     assert(close(client_fd) == 0);
