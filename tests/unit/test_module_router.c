@@ -1,6 +1,7 @@
 #include "hyperapps/module_router.h"
 
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 static ha_status_t authorize(void *context, const char *caller,
@@ -57,6 +58,29 @@ int main(void) {
   call.interface_minor_min = 3u;
   assert(ha_module_router_resolve(&router, "org.example.client", &call,
                                   &resolved) == HA_ERR_NOT_FOUND);
+
+  /* A valid length-delimited identifier is not required to have a NUL byte.
+   * The router must compare by length and never pass it to strcmp().
+   */
+  {
+    char *unterminated = (char *)malloc(4u);
+    assert(unterminated != NULL);
+    memcpy(unterminated, "abcd", 4u);
+    call.interface_id = unterminated;
+    call.interface_id_size = 4u;
+    call.interface_minor_min = 1u;
+    memset(&resolved, 0xa5, sizeof(resolved));
+    assert(ha_module_router_resolve(&router, "org.example.client", &call,
+                                    &resolved) == HA_ERR_NOT_FOUND);
+    {
+      ha_module_route_t zero_route;
+      memset(&zero_route, 0, sizeof(zero_route));
+      assert(memcmp(&resolved, &zero_route, sizeof(resolved)) == 0);
+    }
+    free(unterminated);
+    call.interface_id = "org.example.codec";
+    call.interface_id_size = (uint32_t)strlen(call.interface_id);
+  }
 
   /* Equal-best providers are rejected rather than selected by insertion order. */
   memset(&alternate, 0, sizeof(alternate));
