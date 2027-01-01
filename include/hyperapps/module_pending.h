@@ -13,10 +13,14 @@ extern "C" {
 
 typedef void (*ha_module_cancel_dispatch_fn)(
     void *context, const char *provider_app_id,
-    ha_module_request_id_t request_id);
+    uint64_t provider_session_id, ha_module_request_id_t runtime_request_id);
 
 typedef struct ha_module_pending_entry {
-  ha_module_request_id_t request_id;
+  /* Runtime-wide correlation ID; never a client-provided HAIP request ID. */
+  ha_module_request_id_t runtime_request_id;
+  uint64_t caller_session_id;
+  ha_module_request_id_t caller_request_id;
+  uint64_t provider_session_id;
   uint64_t deadline_monotonic_ms;
   char caller_app_id[HA_MODULE_PROVIDER_ID_MAX + 1u];
   char provider_app_id[HA_MODULE_PROVIDER_ID_MAX + 1u];
@@ -39,29 +43,41 @@ HA_API ha_status_t ha_module_pending_init(
     size_t capacity, ha_module_cancel_dispatch_fn cancel_dispatch,
     void *cancel_context);
 
-/* Register after route resolution and before sending the provider CALL. */
+/*
+ * Register after route resolution and before sending the provider CALL.
+ * runtime_request_id is freshly allocated by the Runtime and unique among
+ * active requests. Both HAIP sessions are authenticated session IDs.
+ */
 HA_API ha_status_t ha_module_pending_add(
-    ha_module_pending_t *pending, ha_module_request_id_t request_id,
-    const char *caller_app_id, const char *provider_app_id,
-    uint64_t deadline_monotonic_ms, ha_module_completion_fn completion,
-    void *user_data);
+    ha_module_pending_t *pending, ha_module_request_id_t runtime_request_id,
+    uint64_t caller_session_id, ha_module_request_id_t caller_request_id,
+    uint64_t provider_session_id, const char *caller_app_id,
+    const char *provider_app_id, uint64_t deadline_monotonic_ms,
+    ha_module_completion_fn completion, void *user_data);
 
-/* Completes exactly one matching request; result is borrowed during callback. */
+/* Provider response must match both provider session and Runtime correlation ID. */
 HA_API ha_status_t ha_module_pending_complete(
-    ha_module_pending_t *pending, ha_module_request_id_t request_id,
+    ha_module_pending_t *pending, uint64_t provider_session_id,
+    ha_module_request_id_t runtime_request_id,
     const ha_module_result_t *result);
 
-/* Explicit cancel notifies provider transport and caller completion. */
+/* Caller cancellation is looked up by authenticated session + original request ID. */
 HA_API ha_status_t ha_module_pending_cancel(
-    ha_module_pending_t *pending, ha_module_request_id_t request_id);
+    ha_module_pending_t *pending, uint64_t caller_session_id,
+    ha_module_request_id_t caller_request_id);
 
 /* Expires deadlines <= now_ms; returns number expired. */
 HA_API size_t ha_module_pending_expire(
     ha_module_pending_t *pending, uint64_t now_ms);
 
-/* Revokes all pending calls to a provider after process/session exit. */
+/* Caller disconnect: cancel provider work and discard caller callback state. */
+HA_API size_t ha_module_pending_caller_stopped(
+    ha_module_pending_t *pending, uint64_t caller_session_id);
+
+/* Provider disconnect: fail requests belonging to this exact provider session. */
 HA_API size_t ha_module_pending_provider_stopped(
-    ha_module_pending_t *pending, const char *provider_app_id);
+    ha_module_pending_t *pending, const char *provider_app_id,
+    uint64_t provider_session_id);
 
 #ifdef __cplusplus
 }
