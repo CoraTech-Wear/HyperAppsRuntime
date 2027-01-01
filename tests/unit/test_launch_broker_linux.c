@@ -127,6 +127,10 @@ int main(void) {
     assert(ha_broker_linux_open_control_listener("ha.broker.test", 4,
                                                   &listener) == HA_OK);
     assert(listener >= 0);
+    {
+      int listener_flags = fcntl(listener, F_GETFD, 0);
+      assert(listener_flags >= 0 && (listener_flags & FD_CLOEXEC) != 0);
+    }
     assert(ha_broker_linux_open_control_listener("../bad", 4,
                                                   &client) == HA_ERR_INVALID_ARGUMENT);
     assert(client == -1);
