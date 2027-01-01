@@ -59,28 +59,85 @@ ha_status_t ha_launch_registry_record(ha_launch_registry_t *registry,
   return HA_OK;
 }
 
-ha_status_t ha_launch_registry_match(ha_launch_registry_t *registry,
-                                     const ha_broker_registration_t *registration,
-                                     uint64_t broker_epoch,
-                                     const char **out_trusted_app_id) {
+static ha_launch_entry_t *find_registration(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch) {
   size_t i;
+  for (i = 0u; i < registry->capacity; ++i) {
+    ha_launch_entry_t *entry = &registry->entries[i];
+    if (entry->active != 0u && entry->broker_epoch == broker_epoch &&
+        entry->child_pid == registration->child_pid &&
+        strcmp(entry->app_id, registration->app_id) == 0 &&
+        memcmp(entry->nonce, registration->launch_nonce,
+               sizeof(entry->nonce)) == 0)
+      return entry;
+  }
+  return NULL;
+}
+
+ha_status_t ha_launch_registry_begin_match(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch,
+    const char **out_trusted_app_id) {
+  ha_launch_entry_t *entry;
   if (registry == NULL || registry->initialized == 0u || registration == NULL ||
       out_trusted_app_id == NULL || broker_epoch == 0u)
     return HA_ERR_INVALID_ARGUMENT;
   *out_trusted_app_id = NULL;
-  for (i = 0u; i < registry->capacity; ++i) {
-    ha_launch_entry_t *entry = &registry->entries[i];
-    if (entry->active == 0u || entry->broker_epoch != broker_epoch ||
-        entry->child_pid != registration->child_pid ||
-        strcmp(entry->app_id, registration->app_id) != 0 ||
-        memcmp(entry->nonce, registration->launch_nonce, sizeof(entry->nonce)) != 0)
-      continue;
-    if (entry->channel_registered != 0u) return HA_ERR_PERMISSION;
-    entry->channel_registered = 1u;
-    *out_trusted_app_id = entry->app_id;
-    return HA_OK;
-  }
-  return HA_ERR_PERMISSION;
+  entry = find_registration(registry, registration, broker_epoch);
+  if (entry == NULL || entry->channel_pending != 0u ||
+      entry->channel_registered != 0u)
+    return HA_ERR_PERMISSION;
+  entry->channel_pending = 1u;
+  *out_trusted_app_id = entry->app_id;
+  return HA_OK;
+}
+
+ha_status_t ha_launch_registry_commit_match(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch) {
+  ha_launch_entry_t *entry;
+  if (registry == NULL || registry->initialized == 0u || registration == NULL ||
+      broker_epoch == 0u)
+    return HA_ERR_INVALID_ARGUMENT;
+  entry = find_registration(registry, registration, broker_epoch);
+  if (entry == NULL || entry->channel_pending == 0u ||
+      entry->channel_registered != 0u)
+    return HA_ERR_PERMISSION;
+  entry->channel_pending = 0u;
+  entry->channel_registered = 1u;
+  return HA_OK;
+}
+
+ha_status_t ha_launch_registry_abort_match(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch) {
+  ha_launch_entry_t *entry;
+  if (registry == NULL || registry->initialized == 0u || registration == NULL ||
+      broker_epoch == 0u)
+    return HA_ERR_INVALID_ARGUMENT;
+  entry = find_registration(registry, registration, broker_epoch);
+  if (entry == NULL || entry->channel_pending == 0u ||
+      entry->channel_registered != 0u)
+    return HA_ERR_PERMISSION;
+  entry->channel_pending = 0u;
+  return HA_OK;
+}
+
+ha_status_t ha_launch_registry_match(ha_launch_registry_t *registry,
+                                     const ha_broker_registration_t *registration,
+                                     uint64_t broker_epoch,
+                                     const char **out_trusted_app_id) {
+  ha_status_t status = ha_launch_registry_begin_match(
+      registry, registration, broker_epoch, out_trusted_app_id);
+  if (status != HA_OK) return status;
+  status = ha_launch_registry_commit_match(registry, registration, broker_epoch);
+  if (status != HA_OK) *out_trusted_app_id = NULL;
+  return status;
 }
 
 size_t ha_launch_registry_revoke_pid(ha_launch_registry_t *registry,
