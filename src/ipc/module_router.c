@@ -14,6 +14,16 @@ static int valid_component(const char *value, size_t maximum) {
   return i > 0u && i <= maximum;
 }
 
+/* Registered identifiers are fixed-size, validated NUL-terminated strings.
+ * Requested identifiers are length-delimited and need not be NUL-terminated.
+ */
+static int identifier_matches(const char *registered, const char *requested,
+                              uint32_t requested_size) {
+  size_t registered_size = strlen(registered);
+  return registered_size == (size_t)requested_size &&
+      memcmp(registered, requested, registered_size) == 0;
+}
+
 static int route_valid(const ha_module_route_t *route) {
   return route != NULL &&
       valid_component(route->provider_app_id, HA_MODULE_PROVIDER_ID_MAX) &&
@@ -88,9 +98,11 @@ ha_status_t ha_module_router_resolve(
   size_t i;
   const ha_module_route_t *best = NULL;
   ha_status_t status;
+  if (out_route == NULL) return HA_ERR_INVALID_ARGUMENT;
+  memset(out_route, 0, sizeof(*out_route));
   if (router == NULL || router->initialized == 0u ||
       !valid_component(authenticated_caller_app_id, HA_MODULE_PROVIDER_ID_MAX) ||
-      call == NULL || out_route == NULL)
+      call == NULL)
     return HA_ERR_INVALID_ARGUMENT;
   status = ha_module_call_validate(call);
   if (status != HA_OK) return status;
@@ -100,8 +112,10 @@ ha_status_t ha_module_router_resolve(
     if (candidate->registered == 0u ||
         candidate->interface_major != call->interface_major ||
         candidate->interface_minor < call->interface_minor_min ||
-        strcmp(candidate->interface_id, call->interface_id) != 0 ||
-        strcmp(candidate->method_id, call->method_id) != 0)
+        !identifier_matches(candidate->interface_id, call->interface_id,
+                            call->interface_id_size) ||
+        !identifier_matches(candidate->method_id, call->method_id,
+                            call->method_id_size))
       continue;
     if (best == NULL || candidate->interface_minor > best->interface_minor) {
       best = candidate;
