@@ -3,9 +3,10 @@
 - **Date:** 2027-01-01
 - **Repository:** `CoraTech-Wear/HyperAppsRuntime`
 - **Branch:** `fix/embedded-linux-compat`
-- **HEAD:** `79b12e96e2466d1f6905bb5b46bae2bfc595243f` ("docs: define daemon-owned broker integration plan")
+- **HEAD:** `1e97374ccd9bd53fff728f73df2a106cb7282e51` ("docs(audit): add stage 0 baseline audit")
+- **Code baseline audited:** `79b12e96e2466d1f6905bb5b46bae2bfc595243f` ("docs: define daemon-owned broker integration plan"); the only difference is this audit document.
 - **Baseline:** `main` at `76ca3d1a433af10587f2e4adef99c67769ea6484`
-- **PR:** [#33](https://github.com/CoraTech-Wear/HyperAppsRuntime/pull/33) — open, `mergeable_state=clean`, 130 commits, +2844 / −92, 38 files
+- **PR:** [#33](https://github.com/CoraTech-Wear/HyperAppsRuntime/pull/33) — open, `mergeable_state=clean`, 131 commits, 39 files, +3074 / −92
 - **Scope of this audit:** discover what the branch actually implements today before Stage 1 work. Every finding below cites a file:line or a CI run.
 
 ---
@@ -14,7 +15,7 @@
 
 ### 1.1 Branch state
 
-`git log main..HEAD --oneline | wc -l` → **130** commits. Recent 19 commits on top of the previously audited `8dff35c`:
+`git log main..HEAD --oneline | wc -l` → **131** commits (130 before the Stage 0 audit commit). Recent 19 code/doc commits on top of the previously audited `8dff35c`, followed by the Stage 0 audit commit `1e97374`:
 
 | Area | Commits (short SHA) |
 |---|---|
@@ -27,26 +28,92 @@
 
 ### 1.2 CI at current HEAD
 
-GitHub Actions run **`53097450416`** (`pull_request`, completed **success**, head SHA `79b12e9...`):
+Latest GitHub Actions run for HEAD: **`53117176510`** (`pull_request`, completed **success**, head SHA `1e97374ccd9bd53fff728f73df2a106cb7282e51`, <https://github.com/CoraTech-Wear/HyperAppsRuntime/actions/runs/53117176510>):
 
-| Job | Result | Key steps |
-|---|---|---|
-| `Core / gcc` | success | Configure, Build, Test, Verify minimal configuration — all success |
-| `Core / clang` | success | Configure, Build, Test — all success (minimal config skipped by matrix) |
-| `ARMv7 EABI5 hard-float cross-build` | success | Core build, Daemon build, ELF ABI/loader verify — all success |
+| Job | Result | timestamps (UTC) | Key steps |
+|---|---|---|---|
+| `Core / gcc` | success | 09:07:37 → 09:07:53 | Configure, Build, Test, Verify minimal configuration |
+| `Core / clang` | success | 09:07:37 → 09:07:48 | Configure, Build, Test |
+| `ARMv7 EABI5 hard-float cross-build` | success | 09:07:37 → 09:07:58 | Core build, Daemon build, ELF ABI/loader verify |
 
+- Job conclusions above were read from the GitHub Actions API (`/actions/runs/53117176510/jobs`) on 2027-01-01.
+- The preceding run `53097450416` passed on code commit `79b12e9`; `53117176510` adds only the audit document and re-confirms all three jobs.
 - CI is a `ubuntu-latest` runner with **glibc host headers**; the ARMv7 job uses `gcc-arm-linux-gnueabihf` with its default sysroot. That is an ABI check only, **not** X5 glibc 2.23 sysroot validation, **not** uClibc, **not** AArch64.
 - No Clang/ARMv7/uClibc device runtime evidence exists. Everything target-side is `NOT DEVICE VERIFIED`.
 
-### 1.3 Local verification performed for this audit
+### 1.3 Local verification (executor report)
 
-| Check | Result |
-|---|---|
-| GCC 14.2 host compile of all `src/**/*.c` + `src/daemon/main.c` with `-std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes` | pass, 0 warnings |
-| 24 unit tests linked against the compiled core | 24/24 pass |
-| ASan + UBSan rebuild of core and all 24 unit tests | 24/24 pass, no reports |
-| CMake / Clang local build | **not run** — `cmake` and `clang` are not installed in this sandbox and package install failed; CI job results are the evidence for those |
-| ARMv7/AArch64 cross-compile locally | **not run** — no cross toolchain in sandbox; CI ARMv7 job is the evidence |
+> **Provenance:** the three host checks below are **executor-reported** results produced inside the audit sandbox (GCC 14.2, Debian x86_64). They have not been independently reproduced by a reviewer. Exact commands and the captured summary lines are included so they can be re-run. Anything not run here is explicitly marked **NOT RUN**.
+
+Environment: `gcc (Debian 14.2.0-19) 14.2.0`, x86_64 Linux; `cmake` and `clang` are not installed and package download failed, so CMake/Clang builds were **not run** locally (CI is the only Clang evidence).
+
+**1) Host GCC compile (25 source files: 24 Core/platform sources + `src/daemon/main.c`)**
+
+```sh
+cd /root/userdata/workspace/HyperAppsRuntime   # repo root in audit sandbox; HEAD 1e97374ccd9bd53fff728f73df2a106cb7282e51
+mkdir -p /tmp/stage0-results/obj
+for f in src/core/*.c src/ipc/*.c src/service/*.c src/client/*.c src/kits/*.c \
+         src/platform/linux/*.c src/daemon/main.c; do
+  gcc -std=c11 -DHA_ENABLE_UNIX_SOCKET=1 -DHA_ENABLE_PROCESS_MANAGER=1 \
+      -DHA_ENABLE_IPC=1 -Iinclude \
+      -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes \
+      -Wmissing-prototypes -c -o "/tmp/stage0-results/obj/$(basename "$f" .c).o" "$f"
+done
+ar rcs /tmp/stage0-results/libcore.a /tmp/stage0-results/obj/*.o
+```
+
+Captured summary: `gcc_build=PASS objects=25` (0 warnings; 25 `.o` files, including `main.o`).
+
+**2) 24 unit tests linked against that core library**
+
+```sh
+pass=0; fail=0
+for t in tests/unit/test_*.c; do
+  n=$(basename "$t" .c)
+  gcc -std=c11 -Iinclude -o "/tmp/stage0-results/$n" "$t" /tmp/stage0-results/libcore.a
+  if "/tmp/stage0-results/$n" >"/tmp/stage0-results/$n.out" 2>&1; then pass=$((pass+1)); else fail=$((fail+1)); fi
+done
+echo "unit_tests_pass=$pass unit_tests_fail=$fail"
+```
+
+Captured summary: `unit_tests_pass=24 unit_tests_fail=0`.
+
+**3) ASan + UBSan rebuild and re-run (24 Core/platform sources, all 24 unit tests)**
+
+```sh
+mkdir -p /tmp/stage0-results-asan/obj
+for f in src/core/*.c src/ipc/*.c src/service/*.c src/client/*.c src/kits/*.c \
+         src/platform/linux/*.c; do
+  gcc -std=c11 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+      -DHA_ENABLE_UNIX_SOCKET=1 -DHA_ENABLE_PROCESS_MANAGER=1 -Iinclude \
+      -c -o "/tmp/stage0-results-asan/obj/$(basename "$f" .c).o" "$f"
+done
+ar rcs /tmp/stage0-results-asan/libcore.a /tmp/stage0-results-asan/obj/*.o
+pass=0; fail=0
+for t in tests/unit/test_*.c; do
+  n=$(basename "$t" .c)
+  gcc -std=c11 -g -fsanitize=address,undefined -Iinclude \
+      -o "/tmp/stage0-results-asan/$n" "$t" /tmp/stage0-results-asan/libcore.a
+  if "/tmp/stage0-results-asan/$n" >"/tmp/stage0-results-asan/$n.out" 2>&1; then pass=$((pass+1)); else fail=$((fail+1)); fi
+done
+echo "asan_ubsan_pass=$pass asan_ubsan_fail=$fail"
+```
+
+Captured summary: `asan_ubsan_pass=24 asan_ubsan_fail=0` (all test binaries exited 0). **However, scanning captured output found one UBSan report**:
+
+```text
+tests/unit/test_app_registry.c:37:23: runtime error: index 65 out of bounds for type 'char [65]'
+```
+
+`tests/unit/test_app_registry.c:37` writes `first.package_digest[65] = '\0';` while `package_digest` is 65 bytes (`HA_APP_REGISTRY_DIGEST_HEX_SIZE + 1u`, valid indices 0..64). This is an out-of-bounds write **in the test fixture**, not in library code; the test still exits 0 because UBSan recovers by default. It should be fixed (write index 64 or enlarge the fixture) — recorded as R-13 and deferred to Stage 8 test work (this commit only corrects the audit document).
+
+| Check | Result | Evidence type |
+|---|---|---|
+| Host GCC compile of 25 sources (flags above) | PASS, 0 warnings, 25 objects | 执行者报告（命令与输出摘要见上） |
+| 24 unit tests against compiled core | 24/24 PASS | 执行者报告（命令与输出摘要见上） |
+| ASan + UBSan rebuild, 24 unit tests | 24/24 exit 0; **1 UBSan report in test fixture** (`test_app_registry.c:37`, index 65 on `char[65]`) | 执行者报告（命令与输出摘要见上；已复核全部 `.out` 文件） |
+| CMake / Clang local build | **NOT RUN** — tools absent, install failed | 不适用；CI job 结果见 §1.2 |
+| ARMv7/AArch64 cross-compile locally | **NOT RUN** — no cross toolchain in sandbox | 不适用；ARMv7 由 CI 验证，AArch64 无 CI |
 
 ---
 
@@ -61,7 +128,7 @@ GitHub Actions run **`53097450416`** (`pull_request`, completed **success**, hea
 | 3.5 | `adopt_broker_channel` rejects non-CLOEXEC descriptor, still sets `O_NONBLOCK`, ownership only on `HA_OK` | `src/platform/linux/haip_connection_manager.c:195-213`; header `include/hyperapps/haip_connection_manager.h:88-97`; test `test_haip_connection_manager.c:163-176` | **confirmed** |
 | 3.6 | `docs/architecture/DAEMON-BROKER-INTEGRATION-v0.1.md` exists with the listed gap analysis | file present, HEAD commit `79b12e9`; sections §2/§7/§8/§11 match code state | **confirmed** |
 
-All six claims are true as of `79b12e9`. Nothing in this audit relies on the historical CI runs mentioned in the roadmap; run `53097450416` is the current one.
+All six claims are true as of code baseline `79b12e9` (HEAD `1e97374` adds only this audit document). Nothing in this audit relies on the historical CI runs mentioned in the roadmap; GitHub Actions run `53117176510` is the current one.
 
 ---
 
@@ -114,7 +181,7 @@ All runtime state is single-owner-thread today: the daemon calls `haip_connectio
 | `haip_unix_server_accept()` | daemon thread | transfers one accepted fd to caller; `accept4` sets CLOEXEC+NONBLOCK atomically | caller closes |
 | `haip_connection_manager_t` | daemon thread | owns accepted/adopted slot fds; per-slot close is static/internal | `haip_manager_close_slot()` (static, `haip_connection_manager.c:27-39`), public `close_all()` only |
 | `haip_connection_manager_adopt_broker_channel()` | daemon thread | ownership transfers only on `HA_OK`; rejects non-CLOEXEC | caller must close on failure |
-| `ha_broker_linux_*` | broker thread | listener and accepted control fd owned by caller; one received channel fd on success; all received fds closed on failure | `close_received_fds()` |
+| `ha_broker_linux_*` | caller thread only — **Broker is not integrated yet; no dedicated Broker thread or process exists in this repository** | listener and accepted control fd owned by caller; one received channel fd on success; all received fds closed on failure | `close_received_fds()` |
 | `ha_process_supervisor_t` | owner thread | child pid owned by supervisor slot; exec-error pipe internal | `ha_process_supervisor_poll()` reaps; `ha_process_release()` frees slot |
 | `ha_launch_registry_t` | owner thread | no fds | `revoke_pid` / `revoke_epoch` |
 | `ha_app_registry_t` | owner thread | no fds; in-memory records | none (no unregister API) |
@@ -172,6 +239,7 @@ Gaps in this ownership model that block Broker integration:
 | R-10 | Documentation/API drift: `APP-PLATFORM-ARCH-v0.2` describes router correlation/routing as if implemented; Module client ABI has no implementation; README "current implementation status" needs re-check after this branch. | `APP-PLATFORM-ARCH-v0.2.md` §3 vs `module_router.c`; `module_abi.h:104-131` | Stage 10 | 10 |
 | R-11 | Broker control receive logic keeps `set_fd_flags()` (validates CLOEXEC, sets O_NONBLOCK) on fds already set by `accept4`/`recvmsg`; this is read-modify-write of O_NONBLOCK only, and fails closed if CLOEXEC missing — no race, but redundant calls; ensure future refusal stays as-is. | `launch_broker_linux.c:63-73,132,219` | none (informational) | — |
 | R-12 | `haip_connection_manager_adopt_broker_channel()` sets `O_NONBLOCK` via `fcntl` after verifying CLOEXEC. Only O_NONBLOCK is mutable; acceptable now, but any future need to set CLOEXEC here must be rejected. | `haip_connection_manager.c:203-213` | none (informational) | — |
+| R-13 | Test fixture out-of-bounds write found by UBSan: `tests/unit/test_app_registry.c:37` writes `package_digest[65]` on a 65-byte array. | captured UBSan output, `tests/unit/test_app_registry.c:37`; `include/hyperapps/app_registry.h:17` | test correctness; could mask/alter validation coverage | 8 |
 
 ---
 
@@ -203,19 +271,19 @@ Changes:
 - Added docs/audit/BASELINE-AUDIT.md (verified §3 claims, module graph, FD ownership, risk list, stage order)
 Files:
 - docs/audit/BASELINE-AUDIT.md
-Tests:
-- Host gcc manual build of src/**/*.c + src/daemon/main.c (C11, -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes): PASS (0 warnings)
+Tests (executor report; commands and captured summary lines in §1.3):
+- Host gcc compile of 25 sources (src/core/ipc/service/client/kits/platform-linux + daemon/main.c), C11 with -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes: PASS (0 warnings, 25 objects)
 - 24 unit tests linked against core: 24/24 PASS
-- ASan+UBSan rebuild, 24 unit tests: 24/24 PASS
+- ASan+UBSan rebuild, 24 unit tests: 24/24 exit 0; 1 UBSan report in test fixture (tests/unit/test_app_registry.c:37, index 65 out of bounds for char[65]) — recorded as R-13
 - No test code changed in this stage
 Build matrix:
-- Host GCC: PASS (manual, this sandbox)
-- Host Clang: NOT RUN locally (no clang); CI run 53097450416 job "Core / clang" SUCCESS
+- Host GCC: PASS (executor report, this sandbox; reproducible commands in §1.3)
+- Host Clang: NOT RUN locally (no clang); CI run 53117176510 job "Core / clang" SUCCESS
 - ARMv7: NOT RUN locally (no toolchain); CI job "ARMv7 EABI5 hard-float cross-build" SUCCESS (ABI-only, glibc host sysroot)
 - AArch64: NOT RUN — no toolchain, no CI job
 - uClibc compatibility: NOT VERIFIED — no toolchain, no CI job
 Security review:
-- Verified roadmap §3.1–3.6 fixes are present at HEAD 79b12e9
+- Verified roadmap §3.1–3.6 fixes are present at code baseline 79b12e9 (audit HEAD 1e97374 adds only docs/audit/BASELINE-AUDIT.md)
 - Confirmed no daemon wiring for broker/supervisor/launch registry/module stack; daemon remains fail-closed (empty registry)
 - Confirmed launch_registry_match irreversible consume, no per-slot close API, PID-only exit callback, blocking poll loop remain as gaps for Stages 3–6
 Known limitations:
@@ -224,7 +292,7 @@ Known limitations:
 Device verification:
 - NOT DEVICE VERIFIED (all targets)
 Commit:
-- <this commit>
+- 1e97374 (Stage 0 baseline audit); 本文档修正另行单独提交（见 git log）
 Next stage:
 - Stage 1: Trusted App Registry Loader
 ```
