@@ -167,6 +167,24 @@ int main(void) {
   expect_reject(root, path, uid,
                 "HAREG 1\nAPP org.example.reader 1 1 1 " HEXBAD " " MAN_A "\nEND 1 0\n",
                 HA_ERR_INVALID_ARGUMENT);
+  /* A short final digest must be rejected without reading beyond an
+   * exactly-sized caller scratch buffer. */
+  {
+    const char malformed[] =
+        "HAREG 1\nAPP org.example.reader 1 1 1 " PKG_A " a\nEND 1 0\n";
+    uint8_t exact_scratch[sizeof(malformed) - 1u];
+    ha_app_record_t exact_records[1];
+    ha_app_component_t exact_components[1];
+    ha_app_registry_t exact_registry;
+    size_t exact_apps = 99u, exact_component_count = 99u;
+    write_text(path, malformed);
+    assert(ha_app_registry_load_file(root, "apps.registry", uid,
+        &exact_registry, exact_records, 1u, exact_components, 1u,
+        &exact_apps, &exact_component_count, exact_scratch,
+        sizeof(exact_scratch)) == HA_ERR_INVALID_ARGUMENT);
+    assert(exact_registry.initialized == 0u);
+    assert(exact_apps == 0u && exact_component_count == 0u);
+  }
   {
     char too_long_id[65];
     char line[512];
