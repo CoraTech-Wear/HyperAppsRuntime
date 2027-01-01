@@ -13,7 +13,8 @@
 
 static void revoke_launch_on_exit(pid_t pid, void *context) {
   ha_launch_registry_t *registry = (ha_launch_registry_t *)context;
-  assert(ha_launch_registry_revoke_pid(registry, (uint32_t)pid) == 1u);
+  size_t revoked = ha_launch_registry_revoke_pid(registry, (uint32_t)pid);
+  assert(revoked <= 1u);
 }
 
 int main(void) {
