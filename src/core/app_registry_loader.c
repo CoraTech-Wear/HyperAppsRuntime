@@ -25,7 +25,11 @@ static int id_valid(const char *value, size_t max_length) {
 
 static int digest_valid(const char *value) {
   size_t i;
-  if (value == NULL) return 0;
+  /* Check token length before indexing: callers may provide scratch storage
+   * sized to the exact file length, so a short final token must not cause
+   * reads into bytes beyond the file buffer. */
+  if (value == NULL || strlen(value) != HA_APP_REGISTRY_DIGEST_HEX_SIZE)
+    return 0;
   for (i = 0u; i < HA_APP_REGISTRY_DIGEST_HEX_SIZE; ++i) {
     unsigned char ch = (unsigned char)value[i];
     if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
