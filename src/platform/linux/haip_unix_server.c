@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -15,13 +16,6 @@ void haip_unix_server_init(haip_unix_server_t *server) {
   if (server == NULL) return;
   memset(server, 0, sizeof(*server));
   server->fd = -1;
-}
-
-static int haip_unix_set_cloexec(int fd) {
-  int flags = fcntl(fd, F_GETFD, 0);
-  if (flags < 0) return -1;
-  if ((flags & FD_CLOEXEC) != 0) return 0;
-  return fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
 }
 
 static int haip_unix_server_path_matches(const haip_unix_server_t *server) {
@@ -55,12 +49,12 @@ ha_status_t haip_unix_server_open(haip_unix_server_t *server,
   address.sun_family = AF_UNIX;
   memcpy(address.sun_path, path, path_length + 1u);
 
-  fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0) return HA_ERR_IO;
   flags = fcntl(fd, F_GETFL, 0);
   if (flags < 0 ||
       fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 ||
-      haip_unix_set_cloexec(fd) < 0) {
+      0) {
     (void)close(fd);
     return HA_ERR_IO;
   }
@@ -110,7 +104,13 @@ ha_status_t haip_unix_server_accept(haip_unix_server_t *server,
   }
   *out_client_fd = -1;
   for (;;) {
-    client_fd = accept(server->fd, NULL, NULL);
+#if defined(SYS_accept4)
+    client_fd = (int)syscall(SYS_accept4, server->fd, NULL, NULL,
+                             SOCK_CLOEXEC | SOCK_NONBLOCK);
+#else
+    errno = ENOSYS;
+    client_fd = -1;
+#endif
     if (client_fd >= 0) break;
     if (errno == EINTR) continue;
     if (errno == EAGAIN || errno == EWOULDBLOCK) return HA_ERR_BUSY;
@@ -119,10 +119,13 @@ ha_status_t haip_unix_server_accept(haip_unix_server_t *server,
     if (errno == EMFILE || errno == ENFILE) return HA_ERR_LIMIT;
     return HA_ERR_IO;
   }
-  if (haip_unix_set_nonblocking(client_fd) != HA_OK ||
-      haip_unix_set_cloexec(client_fd) < 0) {
+  {
+    int descriptor_flags = fcntl(client_fd, F_GETFD, 0);
+    if (descriptor_flags < 0 || (descriptor_flags & FD_CLOEXEC) == 0) {
     (void)close(client_fd);
-    return HA_ERR_IO;
+      (void)close(client_fd);
+      return HA_ERR_IO;
+    }
   }
   *out_client_fd = client_fd;
   return HA_OK;
