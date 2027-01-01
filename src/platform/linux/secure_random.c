@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "hyperapps/secure_random.h"
 
 #include <errno.h>
