@@ -42,6 +42,11 @@
 #define DAEMON_PROCESS_CAPACITY 16u
 #define DAEMON_NATIVE_HAR_CAPACITY 32u
 
+typedef struct daemon_process_context {
+  ha_launch_registry_t *launch_registry;
+  ha_process_supervisor_t *process_supervisor;
+} daemon_process_context_t;
+
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
 static uint8_t g_rx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
@@ -66,11 +71,6 @@ typedef struct daemon_service_context {
   ha_process_supervisor_t *process_supervisor;
   ha_native_har_manager_t *native_har_manager;
 } daemon_service_context_t;
-
-typedef struct daemon_process_context {
-  ha_launch_registry_t *launch_registry;
-  ha_process_supervisor_t *process_supervisor;
-} daemon_process_context_t;
 
 typedef struct daemon_options {
   char runtime_root[DAEMON_PATH_CAPACITY];
