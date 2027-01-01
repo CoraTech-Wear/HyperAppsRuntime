@@ -1,0 +1,135 @@
+name: E7Pro uClibc Target Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "src/**"
+      - "include/**"
+      - "scripts/verify-e7pro-uclibc-elf.sh"
+      - ".github/workflows/e7pro-uclibc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  e7pro-uclibc:
+    name: E7Pro Buildroot uClibc cross-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require vendor SDK URL
+        env:
+          E7PRO_SDK_URL: ${{ secrets.E7PRO_SDK_URL }}
+          E7PRO_SDK_SHA256: ${{ secrets.E7PRO_SDK_SHA256 }}
+        run: |
+          test -n "$E7PRO_SDK_URL" || {
+            echo "BLOCKED: configure the E7PRO_SDK_URL Actions secret."
+            exit 1
+          }
+          test -n "$E7PRO_SDK_SHA256" || {
+            echo "BLOCKED: configure the E7PRO_SDK_SHA256 Actions secret."
+            exit 1
+          }
+
+      - name: Download pinned vendor SDK
+        env:
+          E7PRO_SDK_URL: ${{ secrets.E7PRO_SDK_URL }}
+          E7PRO_SDK_SHA256: ${{ secrets.E7PRO_SDK_SHA256 }}
+        run: |
+          curl -fL --retry 3 --output e7pro-sdk.archive "$E7PRO_SDK_URL"
+          printf '%s  e7pro-sdk.archive\n' "$E7PRO_SDK_SHA256" | sha256sum -c -
+          mkdir -p e7pro-sdk
+          case "$E7PRO_SDK_URL" in
+            *.zip) unzip -q e7pro-sdk.archive -d e7pro-sdk ;;
+            *) tar -xf e7pro-sdk.archive -C e7pro-sdk ;;
+          esac
+
+      - name: Discover SDK compiler and sysroot
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler=$(find e7pro-sdk -type f \
+            -perm -111 \
+            -name '*uclibc*gcc' \
+            -print -quit)
+          test -n "$compiler" || {
+            echo "BLOCKED: vendor SDK contains no uClibc gcc executable."
+            exit 1
+          }
+          sysroot=$(find e7pro-sdk -type d \
+            -path '*/usr/include' \
+            -printf '%h\n' | sort -u | head -n 1)
+          test -n "$sysroot" || {
+            echo "BLOCKED: vendor SDK contains no usr/include sysroot."
+            exit 1
+          }
+          test -f "$sysroot/usr/include/stdio.h" || {
+            echo "BLOCKED: discovered sysroot is incomplete."
+            exit 1
+          }
+          echo "HA_E7PRO_CC=$PWD/$compiler" >> "$GITHUB_ENV"
+          echo "HA_E7PRO_SYSROOT=$PWD/$sysroot" >> "$GITHUB_ENV"
+
+      - name: Report vendor toolchain identity
+        run: |
+          "$HA_E7PRO_CC" -dumpmachine
+          "$HA_E7PRO_CC" --version
+          "$HA_E7PRO_CC" -print-sysroot
+          "$HA_E7PRO_CC" -print-file-name=libc.so
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build-e7pro \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/e7pro-armv7-uclibc.cmake \
+            -DHA_BUILD_TESTS=OFF \
+            -DHA_BUILD_SHARED=OFF \
+            -DHA_ENABLE_UNIX_SOCKET=ON \
+            -DHA_ENABLE_PROCESS_MANAGER=ON \
+            -DHA_BUILD_DAEMON=ON \
+            -DHA_BUILD_NATIVE_EXAMPLE=ON
+          cmake --build build-e7pro --parallel 2
+
+      - name: Package and audit
+        run: |
+          cmake --install build-e7pro --prefix "$PWD/e7pro-uclibc-artifact"
+          mkdir -p e7pro-uclibc-artifact/config
+          sha256sum e7pro-uclibc-artifact/bin/hyperapps-runtime \
+            > e7pro-uclibc-artifact/bin/hyperapps-runtime.sha256
+          sh scripts/verify-e7pro-uclibc-elf.sh \
+            e7pro-uclibc-artifact/bin/hyperapps-runtime
+          cat > e7pro-uclibc-artifact/build-info.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "target": "e7pro-rv1106g3-armv7-uclibc",
+            "abi": "EABI5 hard-float",
+            "toolchain_source": "pinned E7PRO_SDK_URL",
+            "sdk_sha256": "${E7PRO_SDK_SHA256}",
+            "verification_scope": "Vendor SDK ELF/build audit only; not device verified",
+            "artifact_status": "E7PRO SDK CROSS-BUILD PASS / NOT DEVICE VERIFIED"
+          }
+          EOF
+          cat > e7pro-uclibc-artifact/manifest.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "files": [
+              "bin/hyperapps-runtime",
+              "bin/hyperapps-runtime.sha256",
+              "build-info.json",
+              "config/"
+            ]
+          }
+          EOF
+        env:
+          E7PRO_SDK_SHA256: ${{ secrets.E7PRO_SDK_SHA256 }}
+
+      - name: Upload E7Pro uClibc artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: e7pro-uclibc-artifact-${{ github.sha }}
+          path: e7pro-uclibc-artifact
+          if-no-files-found: error
