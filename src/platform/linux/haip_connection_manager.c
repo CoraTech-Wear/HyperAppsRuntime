@@ -201,11 +201,15 @@ ha_status_t haip_connection_manager_adopt_broker_channel(
   if (i == manager->slot_count) return HA_ERR_LIMIT;
   status_flags = fcntl(connected_fd, F_GETFL, 0);
   descriptor_flags = fcntl(connected_fd, F_GETFD, 0);
-  if (status_flags < 0 || descriptor_flags < 0 ||
-      fcntl(connected_fd, F_SETFL, status_flags | O_NONBLOCK) < 0 ||
-      fcntl(connected_fd, F_SETFD, descriptor_flags | FD_CLOEXEC) < 0) {
+  /*
+   * The broker handoff must arrive with CLOEXEC already set atomically by
+   * recvmsg(MSG_CMSG_CLOEXEC). Setting it here with fcntl() would reintroduce
+   * a fork/exec descriptor-leak race for callers using this API directly.
+   */
+  if (status_flags < 0 || descriptor_flags < 0) return HA_ERR_IO;
+  if ((descriptor_flags & FD_CLOEXEC) == 0) return HA_ERR_PERMISSION;
+  if (fcntl(connected_fd, F_SETFL, status_flags | O_NONBLOCK) < 0)
     return HA_ERR_IO;
-  }
   {
     haip_connection_slot_t *slot = &manager->slots[i];
     slot->fd = connected_fd;
