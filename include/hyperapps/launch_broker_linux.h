@@ -25,11 +25,11 @@ HA_API ha_status_t ha_broker_linux_open_control_listener(
  * The accepted FD is nonblocking and close-on-exec. The broker UID must be
  * distinct from ordinary_app_uid. Ownership transfers only on HA_OK.
  *
- * Compatibility note: this adapter uses accept()+fcntl() on older-libc
- * targets. The caller must invoke it on the broker's single owner thread and
- * serialize it with every fork/exec operation in the process. Do not call it
- * concurrently with process creation: older targets lack an atomic accept4()
- * path in this adapter, so FD_CLOEXEC cannot otherwise be guaranteed race-free.
+ * CLOEXEC is set atomically by the Linux accept4 syscall (invoked directly
+ * to avoid depending on a libc wrapper). Received SCM_RIGHTS descriptors use
+ * MSG_CMSG_CLOEXEC. The target kernel must support accept4 (Linux 2.6.28+)
+ * and MSG_CMSG_CLOEXEC (Linux 2.6.23+); there is deliberately no racy
+ * accept()+fcntl() fallback on unsupported kernels.
  */
 HA_API ha_status_t ha_broker_linux_accept_control(
     int listener_fd,
@@ -45,8 +45,8 @@ HA_API ha_status_t ha_broker_linux_accept_control(
  *
  * On success, ownership of *out_channel_fd transfers to the caller.
  * On every failure, all received SCM_RIGHTS descriptors are closed.
- * The caller must serialize this function with fork/exec on older-libc
- * targets because received-FD close-on-exec is applied with fcntl().
+ * Received descriptors are marked close-on-exec atomically by recvmsg()
+ * using MSG_CMSG_CLOEXEC; no post-receive fcntl() race is used.
  * This validates the transport peer and descriptor shape only. The caller
  * must still verify the launch table, nonce, installed app record and policy.
  */
