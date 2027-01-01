@@ -23,8 +23,13 @@ endif()
 set(HA_CORE_SOURCES
   src/core/runtime.c
   src/core/app_registry.c
+  src/core/app_registry_loader.c
   src/core/launch_registry.c
   src/ipc/broker_control.c
+  src/ipc/module_abi.c
+  src/ipc/module_codec.c
+  src/ipc/module_envelope.c
+  src/ipc/module_haip_adapter.c
   src/service/service.c
   src/service/router.c
   src/service/policy.c
@@ -33,6 +38,8 @@ set(HA_CORE_SOURCES
   src/ipc/haip.c
   src/ipc/haip_message.c
   src/ipc/haip_session.c
+  src/ipc/module_router.c
+  src/ipc/module_pending.c
 )
 
 if(HA_ENABLE_PROCESS_MANAGER AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -42,6 +49,10 @@ endif()
 if(HA_ENABLE_PROCESS_MANAGER)
   list(APPEND HA_CORE_SOURCES
     src/platform/linux/process_supervisor.c
+  )
+endif()
+if(HA_ENABLE_PROCESS_MANAGER OR HA_BUILD_DAEMON)
+  list(APPEND HA_CORE_SOURCES
     src/platform/linux/secure_random.c
   )
 endif()
@@ -91,6 +102,25 @@ if(HA_BUILD_DAEMON)
 endif()
 if(HA_BUILD_TESTS)
   enable_testing()
+  add_executable(ha_module_abi_tests tests/unit/test_module_abi.c)
+  target_include_directories(ha_module_abi_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(ha_module_abi_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-abi COMMAND ha_module_abi_tests)
+  add_executable(ha_module_codec_tests tests/unit/test_module_codec.c)
+  target_link_libraries(ha_module_codec_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-codec COMMAND ha_module_codec_tests)
+  add_executable(ha_module_envelope_tests tests/unit/test_module_envelope.c)
+  target_link_libraries(ha_module_envelope_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-envelope COMMAND ha_module_envelope_tests)
+  add_executable(ha_module_haip_adapter_tests tests/unit/test_module_haip_adapter.c)
+  target_link_libraries(ha_module_haip_adapter_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-haip-adapter COMMAND ha_module_haip_adapter_tests)
+  add_executable(ha_module_router_tests tests/unit/test_module_router.c)
+  target_link_libraries(ha_module_router_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-router COMMAND ha_module_router_tests)
+  add_executable(ha_module_pending_tests tests/unit/test_module_pending.c)
+  target_link_libraries(ha_module_pending_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-module-pending COMMAND ha_module_pending_tests)
   add_executable(ha_ui_abi_tests tests/unit/test_ui_abi.c)
   target_include_directories(ha_ui_abi_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   add_test(NAME runtime-ui-abi COMMAND ha_ui_abi_tests)
@@ -103,6 +133,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_app_registry_tests tests/unit/test_app_registry.c)
   target_link_libraries(ha_app_registry_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-app-registry COMMAND ha_app_registry_tests)
+  add_executable(ha_app_registry_loader_tests tests/unit/test_app_registry_loader.c)
+  target_link_libraries(ha_app_registry_loader_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-app-registry-loader COMMAND ha_app_registry_loader_tests)
   add_executable(ha_runtime_tests tests/unit/test_runtime.c)
   target_link_libraries(ha_runtime_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-core COMMAND ha_runtime_tests)
@@ -140,9 +173,9 @@ if(HA_BUILD_TESTS)
     target_link_libraries(ha_haip_unix_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-unix COMMAND ha_haip_unix_tests)
     add_executable(ha_haip_unix_server_tests tests/unit/test_haip_unix_server.c)
-    add_test(NAME runtime-haip-unix-server COMMAND ha_haip_unix_server_tests)
-    target_link_libraries(ha_haip_unix_server_tests PRIVATE HyperAppsRuntime::Core)
     add_executable(ha_haip_connection_manager_tests tests/unit/test_haip_connection_manager.c)
+    target_link_libraries(ha_haip_unix_server_tests PRIVATE HyperAppsRuntime::Core)
+    add_test(NAME runtime-haip-unix-server COMMAND ha_haip_unix_server_tests)
     target_link_libraries(ha_haip_connection_manager_tests PRIVATE HyperAppsRuntime::Core)
     add_test(NAME runtime-haip-connection-manager COMMAND ha_haip_connection_manager_tests)
     add_executable(ha_launch_broker_linux_tests tests/unit/test_launch_broker_linux.c)

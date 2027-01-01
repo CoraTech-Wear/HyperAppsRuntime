@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "hyperapps/process_supervisor.h"
 
 #include <errno.h>
@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <fcntl.h>
 
@@ -52,6 +53,7 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
   int pipefd[2];
   pid_t pid;
   int child_errno = 0;
+  size_t child_errno_offset = 0u;
   ssize_t n;
   ha_process_slot_t *slot = NULL;
   if (s == NULL || executable == NULL || argv == NULL || argv[0] == NULL ||
@@ -65,10 +67,16 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
     if (s->slots[i].state == HA_PROCESS_EMPTY) { slot = &s->slots[i]; break; }
   }
   if (slot == NULL) return HA_ERR_LIMIT;
-  if (pipe(pipefd) < 0) return HA_ERR_IO;
-  if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0) {
-    (void)close(pipefd[0]); (void)close(pipefd[1]); return HA_ERR_IO;
-  }
+  /*
+   * Use pipe2 through the Linux syscall ABI so CLOEXEC is set atomically
+   * without depending on a newer libc wrapper (important for uClibc targets).
+   */
+#if defined(SYS_pipe2)
+  if (syscall(SYS_pipe2, pipefd, O_CLOEXEC) < 0) return HA_ERR_IO;
+#else
+  errno = ENOSYS;
+  return HA_ERR_IO;
+#endif
   pid = fork();
   if (pid < 0) {
     (void)close(pipefd[0]); (void)close(pipefd[1]); return HA_ERR_IO;
@@ -77,13 +85,34 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
     (void)close(pipefd[0]);
     execv(executable, argv);
     child_errno = errno;
-    (void)write(pipefd[1], &child_errno, sizeof(child_errno));
+    child_errno_offset = 0u;
+    while (child_errno_offset < sizeof(child_errno)) {
+      ssize_t written = write(pipefd[1],
+          (const unsigned char *)&child_errno + child_errno_offset,
+          sizeof(child_errno) - child_errno_offset);
+      if (written > 0) {
+        child_errno_offset += (size_t)written;
+        continue;
+      }
+      if (written < 0 && errno == EINTR) continue;
+      break;
+    }
     _exit(127);
   }
   (void)close(pipefd[1]);
-  do { n = read(pipefd[0], &child_errno, sizeof(child_errno)); } while (n < 0 && errno == EINTR);
+  /*
+   * EOF with zero bytes means exec() closed the CLOEXEC pipe successfully.
+   * Any bytes (complete errno or truncated protocol) mean launch failure.
+   */
+  do {
+    n = read(pipefd[0],
+        (unsigned char *)&child_errno + child_errno_offset,
+        sizeof(child_errno) - child_errno_offset);
+    if (n > 0) child_errno_offset += (size_t)n;
+  } while ((n > 0 && child_errno_offset < sizeof(child_errno)) ||
+           (n < 0 && errno == EINTR));
   (void)close(pipefd[0]);
-  if (n != 0) {
+  if (n < 0 || child_errno_offset != 0u) {
     int wait_status;
     if (n < 0) (void)kill(pid, SIGKILL);
     while (waitpid(pid, &wait_status, 0) < 0 && errno == EINTR) { }

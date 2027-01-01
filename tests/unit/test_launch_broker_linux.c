@@ -2,6 +2,7 @@
 #include "hyperapps/launch_broker_linux.h"
 
 #include <assert.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -79,6 +80,14 @@ static void run_case(size_t fd_count, int expect_success) {
     if (expect_success) {
       assert(status == HA_OK);
       assert(adopted >= 0);
+      {
+        int descriptor_flags = fcntl(adopted, F_GETFD, 0);
+        int status_flags = fcntl(adopted, F_GETFL, 0);
+        assert(descriptor_flags >= 0);
+        assert(status_flags >= 0);
+        assert((descriptor_flags & FD_CLOEXEC) != 0);
+        assert((status_flags & O_NONBLOCK) != 0);
+      }
       assert(strcmp(decoded.app_id, "reader.app") == 0);
       (void)close(adopted);
     } else {
@@ -118,6 +127,10 @@ int main(void) {
     assert(ha_broker_linux_open_control_listener("ha.broker.test", 4,
                                                   &listener) == HA_OK);
     assert(listener >= 0);
+    {
+      int listener_flags = fcntl(listener, F_GETFD, 0);
+      assert(listener_flags >= 0 && (listener_flags & FD_CLOEXEC) != 0);
+    }
     assert(ha_broker_linux_open_control_listener("../bad", 4,
                                                   &client) == HA_ERR_INVALID_ARGUMENT);
     assert(client == -1);
@@ -133,6 +146,14 @@ int main(void) {
                                            (uid_t)(getuid() + 1u),
                                            &accepted) == HA_OK);
     assert(accepted >= 0);
+    {
+      int descriptor_flags = fcntl(accepted, F_GETFD, 0);
+      int status_flags = fcntl(accepted, F_GETFL, 0);
+      assert(descriptor_flags >= 0);
+      assert(status_flags >= 0);
+      assert((descriptor_flags & FD_CLOEXEC) != 0);
+      assert((status_flags & O_NONBLOCK) != 0);
+    }
     (void)close(accepted);
     assert(ha_broker_linux_accept_control(listener, getuid(), getgid(),
                                            getuid(), &accepted) == HA_ERR_PERMISSION);

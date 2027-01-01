@@ -4,6 +4,9 @@
 #include "hyperapps/router.h"
 #include "hyperapps/service_policy.h"
 #include "hyperapps/haip_connection_manager.h"
+#include "hyperapps/secure_random.h"
+#include "hyperapps/app_registry.h"
+#include "hyperapps/app_registry_loader.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +29,9 @@
 #define DAEMON_MAX_FRAME_SIZE (60u * 1024u)
 #define DAEMON_PATH_CAPACITY 512u
 #define DAEMON_PERMISSION_CAPACITY 64u
+#define DAEMON_APP_REGISTRY_CAPACITY 64u
+#define DAEMON_APP_COMPONENT_CAPACITY 128u
+#define DAEMON_REGISTRY_SCRATCH_SIZE HA_APP_REGISTRY_MAX_FILE_SIZE
 
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
@@ -36,11 +42,17 @@ static char g_error_buffers[DAEMON_MAX_CLIENTS][64u];
 
 typedef struct daemon_service_context {
   ha_service_router_t *router;
+  const ha_app_registry_t *app_registry;
 } daemon_service_context_t;
 
 typedef struct daemon_options {
   char runtime_root[DAEMON_PATH_CAPACITY];
   char socket_path[DAEMON_PATH_CAPACITY];
+  char registry_root[DAEMON_PATH_CAPACITY];
+  char registry_file[HA_APP_REGISTRY_FILE_NAME_MAX + 1u];
+  uint32_t registry_trusted_uid;
+  uint8_t registry_configured;
+  uint8_t registry_uid_configured;
 } daemon_options_t;
 
 static uint64_t monotonic_time_ms(void) {
@@ -67,9 +79,24 @@ static int copy_path(char *destination, size_t capacity, const char *source) {
 static void print_usage(const char *program) {
   (void)fprintf(stdout,
       "Usage: %s [--runtime-root PATH] [--socket-path PATH]\n"
+      "       %s --app-registry-root PATH --app-registry-file NAME --registry-trusted-uid UID\n"
       "       %s --help\n"
       "Runs the Runtime Daemon in the foreground.\n",
-      program, program);
+      program, program, program);
+}
+
+static int parse_u32(const char *text, uint32_t *out) {
+  uint64_t value = 0u;
+  size_t i = 0u;
+  if (text == NULL || text[0] == '\0' || out == NULL) return 0;
+  while (text[i] != '\0') {
+    if (text[i] < '0' || text[i] > '9') return 0;
+    value = value * UINT64_C(10) + (uint64_t)(unsigned)(text[i] - '0');
+    if (value > UINT32_MAX) return 0;
+    ++i;
+  }
+  *out = (uint32_t)value;
+  return 1;
 }
 
 static int parse_options(int argc, char **argv, daemon_options_t *options) {
@@ -93,7 +120,28 @@ static int parse_options(int argc, char **argv, daemon_options_t *options) {
       if (!copy_path(options->socket_path, sizeof(options->socket_path), argv[++i])) return 0;
       continue;
     }
+    if (strcmp(argv[i], "--app-registry-root") == 0 && i + 1 < argc) {
+      if (!copy_path(options->registry_root, sizeof(options->registry_root), argv[++i])) return 0;
+      continue;
+    }
+    if (strcmp(argv[i], "--app-registry-file") == 0 && i + 1 < argc) {
+      if (!copy_path(options->registry_file, sizeof(options->registry_file), argv[++i])) return 0;
+      continue;
+    }
+    if (strcmp(argv[i], "--registry-trusted-uid") == 0 && i + 1 < argc) {
+      if (!parse_u32(argv[++i], &options->registry_trusted_uid)) return 0;
+      options->registry_uid_configured = 1u;
+      continue;
+    }
     return 0;
+  }
+  if (options->registry_root[0] != '\0' ||
+      options->registry_file[0] != '\0' ||
+      options->registry_uid_configured != 0u) {
+    if (options->registry_root[0] == '\0' ||
+        options->registry_file[0] == '\0' ||
+        options->registry_uid_configured == 0u) return 0;
+    options->registry_configured = 1u;
   }
   if (options->socket_path[0] == '\0') {
     written = snprintf(options->socket_path, sizeof(options->socket_path),
@@ -182,36 +230,31 @@ static ha_status_t remove_stale_socket(const char *path) {
   return unlink(path) == 0 || errno == ENOENT ? HA_OK : HA_ERR_IO;
 }
 
-/* App registration is not implemented yet; fail closed until trusted mappings exist. */
+/*
+ * Resolve the kernel-authenticated peer only through installer-populated
+ * UID/GID records. The client-supplied app_id is never used as authority.
+ * Shared UID/GID mappings remain ambiguous and are rejected by the registry.
+ */
 static ha_status_t resolve_peer_identity(void *context,
                                          const haip_unix_peer_credentials_t *peer,
                                          char out_app_id[HAIP_APP_ID_MAX + 1u]) {
-  (void)context;
-  (void)peer;
-  (void)out_app_id;
-  return HA_ERR_PERMISSION;
+  daemon_service_context_t *service_context = (daemon_service_context_t *)context;
+  if (service_context == NULL || service_context->app_registry == NULL ||
+      peer == NULL) {
+    return HA_ERR_PERMISSION;
+  }
+  return ha_app_registry_resolve_peer(service_context->app_registry,
+                                      (uint32_t)peer->uid, (uint32_t)peer->gid,
+                                      out_app_id);
 }
 
 static ha_status_t generate_session_id(void *context, uint64_t *out_session_id) {
-  unsigned char bytes[sizeof(uint64_t)];
-  size_t offset = 0u;
-  int fd;
   (void)context;
   if (out_session_id == NULL) return HA_ERR_INVALID_ARGUMENT;
   *out_session_id = 0u;
-  fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return HA_ERR_IO;
-  while (offset < sizeof(bytes)) {
-    ssize_t count = read(fd, bytes + offset, sizeof(bytes) - offset);
-    if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) {
-      (void)close(fd);
-      return HA_ERR_IO;
-    }
-    offset += (size_t)count;
+  if (ha_secure_random_bytes(out_session_id, sizeof(*out_session_id)) != HA_OK) {
+    return HA_ERR_IO;
   }
-  (void)close(fd);
-  memcpy(out_session_id, bytes, sizeof(*out_session_id));
   if (*out_session_id == 0u) *out_session_id = UINT64_C(1);
   return HA_OK;
 }
@@ -293,6 +336,12 @@ int main(int argc, char **argv) {
   ha_service_entry_t service_entries[16];
   ha_service_policy_t service_policy;
   ha_service_permission_t permission_entries[DAEMON_PERMISSION_CAPACITY];
+  ha_app_registry_t app_registry;
+  ha_app_record_t app_records[DAEMON_APP_REGISTRY_CAPACITY];
+  ha_app_component_t app_components[DAEMON_APP_COMPONENT_CAPACITY];
+  uint8_t app_registry_scratch[DAEMON_REGISTRY_SCRATCH_SIZE];
+  size_t app_count = 0u;
+  size_t component_count = 0u;
   ha_service_router_t service_router;
   daemon_service_context_t service_context;
   haip_unix_server_t server;
@@ -339,6 +388,24 @@ int main(int argc, char **argv) {
                                   ha_service_policy_authorize, &service_policy);
   if (status != HA_OK) goto cleanup;
   service_context.router = &service_router;
+  status = ha_app_registry_init(&app_registry, app_records,
+                                DAEMON_APP_REGISTRY_CAPACITY);
+  if (status != HA_OK) goto cleanup;
+  service_context.app_registry = &app_registry;
+  if (options.registry_configured != 0u) {
+    status = ha_app_registry_load_file(
+        options.registry_root, options.registry_file,
+        options.registry_trusted_uid, &app_registry, app_records,
+        DAEMON_APP_REGISTRY_CAPACITY, app_components,
+        DAEMON_APP_COMPONENT_CAPACITY, &app_count, &component_count,
+        app_registry_scratch, sizeof(app_registry_scratch));
+    if (status != HA_OK) {
+      (void)fprintf(stderr,
+          "runtime: trusted app registry rejected (%d); Broker/ordinary identity mode remains fail-closed\n",
+          status);
+      goto cleanup;
+    }
+  }
 
   if (!install_signal_handlers()) {
     (void)fprintf(stderr, "runtime: failed to install signal handlers\n");
@@ -363,8 +430,15 @@ int main(int argc, char **argv) {
       DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
       resolve_peer_identity, generate_session_id, on_client_message, &service_context);
   if (status != HA_OK) goto cleanup;
-  (void)fprintf(stderr, "runtime: started; socket=%s; app registry is not configured, clients are rejected\n",
-                options.socket_path);
+  if (options.registry_configured != 0u) {
+    (void)fprintf(stderr,
+        "runtime: started; socket=%s; trusted_app_records=%zu; components=%zu; Broker mode remains disabled\n",
+        options.socket_path, app_count, component_count);
+  } else {
+    (void)fprintf(stderr,
+        "runtime: started; socket=%s; no trusted app registry configured; Broker and ordinary clients remain rejected\n",
+        options.socket_path);
+  }
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
     status = haip_connection_manager_poll_once(&connections, 250);

@@ -33,8 +33,9 @@ int main(void) {
   first.package_digest[12] = '\0';
   assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
   fill_record(&first, "long-digest", 9u, 9u);
-  first.package_digest[64] = '0';
-  first.package_digest[65] = '\0';
+  /* 65 hex bytes with no NUL terminator: over-long digest must be rejected
+   * without writing past the 65-byte field (indexes 0..64). */
+  memset(first.package_digest, '0', sizeof(first.package_digest));
   assert(ha_app_registry_register(&registry, &first) == HA_ERR_INVALID_ARGUMENT);
 
   fill_record(&first, "hyperbili", 1001u, 1001u);

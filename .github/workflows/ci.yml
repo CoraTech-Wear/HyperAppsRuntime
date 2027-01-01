@@ -30,7 +30,7 @@ jobs:
           ctest --test-dir build-minimal --output-on-failure
 
   armv7-hardfloat:
-    name: ARMv7 EABI5 hard-float cross-build
+    name: Generic ARMv7 hard-float cross-build (not E7Pro validated)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,17 +49,51 @@ jobs:
           cmake -S . -B build-armv7-daemon \
             -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/armv7-linux-gnueabihf.cmake \
             -DHA_BUILD_TESTS=OFF -DHA_BUILD_SHARED=OFF \
-            -DHA_ENABLE_UNIX_SOCKET=ON -DHA_BUILD_DAEMON=ON
+            -DHA_ENABLE_UNIX_SOCKET=ON -DHA_ENABLE_PROCESS_MANAGER=ON \
+            -DHA_BUILD_DAEMON=ON
           cmake --build build-armv7-daemon --parallel 2
+      - name: Create generic ARMv7 cross-build package
+        run: |
+          cmake --install build-armv7-daemon --prefix "$PWD/armv7-cross-artifact"
+          mkdir -p armv7-cross-artifact/config
+          sha256sum armv7-cross-artifact/bin/hyperapps-runtime > armv7-cross-artifact/bin/hyperapps-runtime.sha256
+          cat > armv7-cross-artifact/build-info.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "target": "generic-armv7-linux-gnueabihf",
+            "abi": "EABI5 hard-float",
+            "toolchain": "Ubuntu gcc-arm-linux-gnueabihf (glibc-based; not E7Pro SDK)",
+            "verification_scope": "ARM ELF ABI only; not E7Pro/uClibc runtime verified",
+            "artifact_status": "CROSS-BUILD PASS / NOT DEVICE VERIFIED"
+          }
+          EOF
+          cat > armv7-cross-artifact/manifest.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "files": [
+              "bin/hyperapps-runtime",
+              "bin/hyperapps-runtime.sha256",
+              "build-info.json",
+              "config/"
+            ]
+          }
+          EOF
       - name: Verify ARM ELF ABI and dynamic loader
         run: |
           sh scripts/verify-armv7-elf.sh build-armv7-daemon/hyperapps-runtime
+          sh scripts/verify-armv7-elf.sh armv7-cross-artifact/bin/hyperapps-runtime
           core_object=$(find build-armv7-core -name '*.o' -print -quit)
           test -n "$core_object"
           sh scripts/verify-armv7-elf.sh "$core_object"
+      - name: Upload generic ARMv7 cross-build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: armv7-cross-artifact-${{ github.sha }}
+          path: armv7-cross-artifact
+          if-no-files-found: error
       - name: Report toolchain sysroot and libc baseline
         run: |
           arm-linux-gnueabihf-gcc -dumpmachine
           arm-linux-gnueabihf-gcc -print-sysroot
           arm-linux-gnueabihf-gcc -print-file-name=libc.so
-          echo "CI sysroot validates ARM ABI only; X5 glibc 2.23 compatibility requires the device Buildroot sysroot."
+          echo "CI sysroot is the Ubuntu cross-toolchain sysroot; this is not an E7Pro/uClibc or X5/glibc-2.23 validation."

@@ -15,6 +15,7 @@ typedef struct ha_launch_entry {
   uint32_t child_pid;
   uint64_t broker_epoch;
   uint8_t active;
+  uint8_t channel_pending;
   uint8_t channel_registered;
 } ha_launch_entry_t;
 
@@ -40,7 +41,26 @@ HA_API ha_status_t ha_launch_registry_record(ha_launch_registry_t *registry,
                                               const uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE],
                                               uint64_t broker_epoch);
 
-/* Match one registration to a previously recorded launch, exactly once. */
+/*
+ * Two-phase channel registration. begin_match reserves a launch record but
+ * does not consume it; the caller must commit only after FD adoption succeeds,
+ * or abort when adoption fails. All operations are owner-thread-only.
+ */
+HA_API ha_status_t ha_launch_registry_begin_match(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch,
+    const char **out_trusted_app_id);
+HA_API ha_status_t ha_launch_registry_commit_match(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch);
+HA_API ha_status_t ha_launch_registry_abort_match(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch);
+
+/* Compatibility helper: begin + commit without an external adoption step. */
 HA_API ha_status_t ha_launch_registry_match(ha_launch_registry_t *registry,
                                              const ha_broker_registration_t *registration,
                                              uint64_t broker_epoch,
