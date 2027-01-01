@@ -11,6 +11,7 @@
 #include "hyperapps/process_supervisor.h"
 #include "hyperapps/launch_broker_linux.h"
 #include "hyperapps/broker_control.h"
+#include "hyperapps/native_har.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -39,6 +40,7 @@
 #define DAEMON_REGISTRY_SCRATCH_SIZE HA_APP_REGISTRY_MAX_FILE_SIZE
 #define DAEMON_LAUNCH_CAPACITY 16u
 #define DAEMON_PROCESS_CAPACITY 16u
+#define DAEMON_NATIVE_HAR_CAPACITY 32u
 
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
@@ -50,6 +52,9 @@ static ha_launch_entry_t g_launch_entries[DAEMON_LAUNCH_CAPACITY];
 static ha_launch_registry_t g_launch_registry;
 static ha_process_slot_t g_process_slots[DAEMON_PROCESS_CAPACITY];
 static ha_process_supervisor_t g_process_supervisor;
+static daemon_process_context_t g_process_context;
+static ha_native_har_manager_t g_native_har_manager;
+static ha_native_har_manifest_t g_native_har_manifests[DAEMON_NATIVE_HAR_CAPACITY];
 static int g_broker_listener_fd = -1;
 static int g_broker_control_fd = -1;
 static uint64_t g_broker_epoch = 0u;
@@ -58,13 +63,21 @@ typedef struct daemon_service_context {
   ha_service_router_t *router;
   const ha_app_registry_t *app_registry;
   ha_launch_registry_t *launch_registry;
+  ha_process_supervisor_t *process_supervisor;
+  ha_native_har_manager_t *native_har_manager;
 } daemon_service_context_t;
+
+typedef struct daemon_process_context {
+  ha_launch_registry_t *launch_registry;
+  ha_process_supervisor_t *process_supervisor;
+} daemon_process_context_t;
 
 typedef struct daemon_options {
   char runtime_root[DAEMON_PATH_CAPACITY];
   char socket_path[DAEMON_PATH_CAPACITY];
   char registry_root[DAEMON_PATH_CAPACITY];
   char registry_file[HA_APP_REGISTRY_FILE_NAME_MAX + 1u];
+  char native_har_root[DAEMON_PATH_CAPACITY];
   char broker_name[101u];
   uint32_t registry_trusted_uid;
   uid_t broker_uid;
@@ -82,8 +95,27 @@ static uint64_t monotonic_time_ms(void) {
 }
 
 static void on_process_exit(pid_t pid, void *context) {
-  ha_launch_registry_t *registry = (ha_launch_registry_t *)context;
-  if (registry != NULL) (void)ha_launch_registry_revoke_pid(registry, (uint32_t)pid);
+  daemon_process_context_t *process_context =
+      (daemon_process_context_t *)context;
+  if (process_context != NULL &&
+      process_context->launch_registry != NULL) {
+    (void)ha_launch_registry_revoke_pid(
+        process_context->launch_registry, (uint32_t)pid);
+  }
+  if (process_context != NULL &&
+      process_context->process_supervisor != NULL) {
+    size_t i;
+    for (i = 0u; i < process_context->process_supervisor->capacity; ++i) {
+      ha_process_slot_t *slot =
+          &process_context->process_supervisor->slots[i];
+      if (slot->state == HA_PROCESS_EXITED) {
+        ha_process_ref_t ref;
+        ref.slot_index = (uint32_t)i;
+        ref.generation = slot->generation;
+        (void)ha_process_release(process_context->process_supervisor, ref);
+      }
+    }
+  }
   (void)fprintf(stderr, "runtime: child exited pid=%ld\n", (long)pid);
 }
 
@@ -273,9 +305,10 @@ static void print_usage(const char *program) {
       "Usage: %s [--runtime-root PATH] [--socket-path PATH]\n"
       "       %s --app-registry-root PATH --app-registry-file NAME --registry-trusted-uid UID\n"
       "       %s [--broker-name NAME --broker-uid UID --broker-gid GID]\n"
+      "       %s [--native-har-root PATH]\n"
       "       %s --help\n"
       "Runs the Runtime Daemon in the foreground.\n",
-      program, program, program, program);
+      program, program, program, program, program);
 }
 
 static int parse_u32(const char *text, uint32_t *out) {
@@ -324,6 +357,11 @@ static int parse_options(int argc, char **argv, daemon_options_t *options) {
     if (strcmp(argv[i], "--registry-trusted-uid") == 0 && i + 1 < argc) {
       if (!parse_u32(argv[++i], &options->registry_trusted_uid)) return 0;
       options->registry_uid_configured = 1u;
+      continue;
+    }
+    if (strcmp(argv[i], "--native-har-root") == 0 && i + 1 < argc) {
+      if (!copy_path(options->native_har_root,
+                     sizeof(options->native_har_root), argv[++i])) return 0;
       continue;
     }
     if (strcmp(argv[i], "--broker-name") == 0 && i + 1 < argc) {
@@ -479,6 +517,96 @@ static ha_status_t generate_session_id(void *context, uint64_t *out_session_id) 
   return HA_OK;
 }
 
+static int extract_json_app_id(const char *json, size_t size,
+                               char out_app_id[HA_NATIVE_HAR_APP_ID_MAX + 1u]) {
+  static const char key[] = "\"app_id\":\"";
+  const char *p;
+  size_t i = 0u;
+  if (json == NULL || size == 0u || out_app_id == NULL) return 0;
+  p = NULL;
+  if (size >= sizeof(key) - 1u) {
+    size_t pos;
+    for (pos = 0u; pos + sizeof(key) - 1u <= size; ++pos) {
+      if (memcmp(json + pos, key, sizeof(key) - 1u) == 0) {
+        p = json + pos + sizeof(key) - 1u;
+        break;
+      }
+    }
+  }
+  if (p == NULL) return 0;
+  out_app_id[0] = '\0';
+  while ((size_t)(p - json) < size && i < HA_NATIVE_HAR_APP_ID_MAX &&
+         *p != '"' && *p != '\0') {
+    unsigned char ch = (unsigned char)*p++;
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.'))
+      return 0;
+    out_app_id[i++] = (char)ch;
+  }
+  if (i == 0u || (size_t)(p - json) >= size || *p != '"') return 0;
+  out_app_id[i] = '\0';
+  return 1;
+}
+
+static ha_status_t daemon_launch_native_app(
+    daemon_service_context_t *context,
+    const char *request_json,
+    size_t request_size,
+    char *response_json,
+    size_t response_capacity,
+    size_t *out_response_size) {
+  char app_id[HA_NATIVE_HAR_APP_ID_MAX + 1u];
+  char executable[768];
+  char *argv[2];
+  ha_native_har_manifest_t manifest;
+  ha_process_ref_t process;
+  uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE];
+  ha_status_t status;
+  int written;
+
+  if (context == NULL || context->native_har_manager == NULL ||
+      context->process_supervisor == NULL ||
+      context->launch_registry == NULL ||
+      !extract_json_app_id(request_json, request_size, app_id))
+    return HA_ERR_INVALID_ARGUMENT;
+
+  status = ha_native_har_find(context->native_har_manager,
+                              app_id, &manifest);
+  if (status != HA_OK) return status;
+  written = snprintf(executable, sizeof(executable), "%s/%s/%s",
+                     context->native_har_manager->install_root,
+                     app_id, manifest.executable);
+  if (written < 0 || (size_t)written >= sizeof(executable))
+    return HA_ERR_INVALID_ARGUMENT;
+
+  status = ha_secure_random_bytes(nonce, sizeof(nonce));
+  if (status != HA_OK) return status;
+
+  argv[0] = executable;
+  argv[1] = NULL;
+  status = ha_process_start(context->process_supervisor,
+                            executable, argv, &process);
+  if (status != HA_OK) return status;
+
+  status = ha_launch_registry_record(
+      context->launch_registry, app_id,
+      (uint32_t)context->process_supervisor->slots[process.slot_index].pid,
+      nonce, UINT64_C(1));
+  if (status != HA_OK) {
+    (void)ha_process_stop(context->process_supervisor, process,
+                          monotonic_time_ms(), 1000u);
+    return status;
+  }
+
+  written = snprintf(response_json, response_capacity,
+                     "{\"pid\":%u}", (unsigned)context->process_supervisor
+                         ->slots[process.slot_index].pid);
+  if (written < 0 || (size_t)written >= response_capacity)
+    return HA_ERR_LIMIT;
+  *out_response_size = (size_t)written;
+  return HA_OK;
+}
+
 static void on_client_message(void *context,
                               haip_connection_manager_t *manager,
                               size_t slot_index,
@@ -511,15 +639,29 @@ static void on_client_message(void *context,
       request_json = message->data_json;
       request_size = message->data_json_size;
     }
-    status = ha_service_router_dispatch(service_context->router,
+    if (strcmp(message->service_id, "runtime.native") == 0 &&
+        strcmp(message->method, "launch") == 0) {
+      status = daemon_launch_native_app(
+          service_context, request_json, request_size,
+          g_response_buffers[slot_index],
+          sizeof(g_response_buffers[slot_index]),
+          &response_size);
+      if (status == HA_OK) {
+        reply.type = HAIP_MSG_RESPONSE;
+        reply.data_json = g_response_buffers[slot_index];
+        reply.data_json_size = response_size;
+      }
+    } else {
+      status = ha_service_router_dispatch(service_context->router,
         slot->trusted_app_id, message->service_id, message->method,
         request_json, request_size, monotonic_time_ms(),
         g_response_buffers[slot_index], sizeof(g_response_buffers[slot_index]),
         &response_size);
-    if (status == HA_OK) {
-      reply.type = HAIP_MSG_RESPONSE;
-      reply.data_json = g_response_buffers[slot_index];
-      reply.data_json_size = response_size;
+      if (status == HA_OK) {
+        reply.type = HAIP_MSG_RESPONSE;
+        reply.data_json = g_response_buffers[slot_index];
+        reply.data_json_size = response_size;
+      }
     }
   } else if (message->type == HAIP_MSG_CANCEL) {
     status = HA_ERR_CANCELLED;
@@ -604,9 +746,18 @@ int main(int argc, char **argv) {
   status = ha_process_supervisor_init(&g_process_supervisor, g_process_slots,
                                       DAEMON_PROCESS_CAPACITY);
   if (status != HA_OK) goto cleanup;
+  g_process_context.launch_registry = &g_launch_registry;
+  g_process_context.process_supervisor = &g_process_supervisor;
   status = ha_process_supervisor_set_exit_callback(
-      &g_process_supervisor, on_process_exit, &g_launch_registry);
+      &g_process_supervisor, on_process_exit, &g_process_context);
   if (status != HA_OK) goto cleanup;
+  if (options.native_har_root[0] != '\0') {
+    status = ha_native_har_manager_init(
+        &g_native_har_manager, g_native_har_manifests,
+        DAEMON_NATIVE_HAR_CAPACITY, options.native_har_root,
+        (uint32_t)geteuid());
+    if (status != HA_OK) goto cleanup;
+  }
   status = ha_service_manager_init(&service_manager, service_entries,
                                    sizeof(service_entries) / sizeof(service_entries[0]));
   if (status != HA_OK) goto cleanup;
@@ -618,6 +769,9 @@ int main(int argc, char **argv) {
   if (status != HA_OK) goto cleanup;
   service_context.router = &service_router;
   service_context.launch_registry = &g_launch_registry;
+  service_context.process_supervisor = &g_process_supervisor;
+  service_context.native_har_manager =
+      options.native_har_root[0] != '\0' ? &g_native_har_manager : NULL;
   status = ha_app_registry_init(&app_registry, app_records,
                                 DAEMON_APP_REGISTRY_CAPACITY);
   if (status != HA_OK) goto cleanup;
