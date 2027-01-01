@@ -37,6 +37,7 @@ int main(void) {
   ha_module_pending_entry_t entries[4];
   test_state_t state;
   ha_module_result_t result;
+  ha_module_request_id_t allocated_id;
   memset(&state, 0, sizeof(state));
   memset(&result, 0, sizeof(result));
   result.struct_size = (uint32_t)sizeof(result);
@@ -44,10 +45,17 @@ int main(void) {
 
   assert(ha_module_pending_init(&pending, entries, 4u, cancel_dispatch,
                                 &state) == HA_OK);
+  assert(ha_module_pending_allocate_id(&pending, &allocated_id) == HA_OK);
+  assert(allocated_id == 1u);
+  assert(ha_module_pending_allocate_id(&pending, &allocated_id) == HA_OK);
+  assert(allocated_id == 2u);
 
   /* Correlation is Runtime-wide; client request IDs are session-scoped. */
+  pending.next_runtime_request_id = 100u;
   assert(ha_module_pending_add(&pending, 100u, 11u, 1u, 22u,
       "org.example.client", "org.example.provider", 0u, complete, &state) == HA_OK);
+  assert(ha_module_pending_allocate_id(&pending, &allocated_id) == HA_OK);
+  assert(allocated_id == 101u);
   assert(ha_module_pending_add(&pending, 100u, 12u, 1u, 23u,
       "org.example.client", "org.example.provider", 0u, complete, &state) == HA_ERR_BUSY);
   assert(ha_module_pending_add(&pending, 101u, 11u, 1u, 22u,
