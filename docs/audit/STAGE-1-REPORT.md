@@ -98,5 +98,5 @@ ASan+UBSan (-fno-sanitize-recover=all): 25/25 PASS, sanitizer_reports=0
 
 ## 8. Commit / next stage
 
-- Commit: this stage's commit on `fix/embedded-linux-compat` (see git log).
+- Commit: `9c2df58393f1e5b71eccc82888bb9328fa6369c0` — `feat(registry): add trusted app registry file loader` (this metadata line is updated by a docs-only follow-up commit).
 - Next stage: Stage 2 — Broker identity and security state machine (unless owner redirects).
