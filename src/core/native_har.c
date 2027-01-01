@@ -292,6 +292,29 @@ ha_status_t ha_native_har_find(
   return HA_OK;
 }
 
+ha_status_t ha_native_har_register_loaded(
+    ha_native_har_manager_t *manager,
+    const ha_native_har_manifest_t *manifest) {
+  size_t i;
+  size_t free_index = manager->capacity;
+  ha_status_t status;
+  if (manager == NULL || manager->initialized == 0u ||
+      manifest == NULL) return HA_ERR_INVALID_ARGUMENT;
+  status = har_find_index(manager, manifest->app_id, &i);
+  if (status == HA_OK) return HA_ERR_BUSY;
+  if (status != HA_ERR_NOT_FOUND) return status;
+  for (i = 0u; i < manager->capacity; ++i) {
+    if (manager->manifests[i].active == 0u) {
+      free_index = i;
+      break;
+    }
+  }
+  if (free_index == manager->capacity) return HA_ERR_LIMIT;
+  manager->manifests[free_index] = *manifest;
+  manager->manifests[free_index].active = 1u;
+  return HA_OK;
+}
+
 ha_status_t ha_native_har_install(
     ha_native_har_manager_t *manager,
     const char *package_dir,

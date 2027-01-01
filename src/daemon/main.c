@@ -29,6 +29,7 @@
 #include <poll.h>
 #include <time.h>
 #include <unistd.h>
+#include <dirent.h>
 
 #define DAEMON_MAX_CLIENTS 4u
 #define DAEMON_FRAME_CAPACITY (64u * 1024u)
@@ -143,6 +144,42 @@ static void broker_close_control_epoch(ha_launch_registry_t *launch_registry) {
     (void)ha_launch_registry_revoke_epoch(launch_registry, g_broker_epoch);
   }
   g_broker_epoch = 0u;
+}
+
+static ha_status_t daemon_register_native_hars(
+    ha_native_har_manager_t *manager) {
+  DIR *directory;
+  struct dirent *entry;
+  size_t count = 0u;
+  if (manager == NULL || manager->initialized == 0u)
+    return HA_ERR_INVALID_ARGUMENT;
+  directory = opendir(manager->install_root);
+  if (directory == NULL) {
+    if (errno == ENOENT) return HA_OK;
+    return HA_ERR_IO;
+  }
+  while ((entry = readdir(directory)) != NULL) {
+    char package_dir[768];
+    ha_native_har_manifest_t manifest;
+    struct stat info;
+    ha_status_t status;
+    int written;
+    if (strcmp(entry->d_name, ".") == 0 ||
+        strcmp(entry->d_name, "..") == 0) continue;
+    written = snprintf(package_dir, sizeof(package_dir),
+                       "%s/%s", manager->install_root, entry->d_name);
+    if (written < 0 || (size_t)written >= sizeof(package_dir)) continue;
+    if (lstat(package_dir, &info) != 0 ||
+        !S_ISDIR(info.st_mode)) continue;
+    status = ha_native_har_load_manifest(package_dir, &manifest);
+    if (status != HA_OK) continue;
+    status = ha_native_har_register_loaded(manager, &manifest);
+    if (status == HA_OK) ++count;
+  }
+  (void)closedir(directory);
+  (void)fprintf(stderr,
+      "runtime: loaded_native_hars=%zu\n", count);
+  return HA_OK;
 }
 
 static ha_status_t broker_accept_registration(
@@ -756,6 +793,8 @@ int main(int argc, char **argv) {
         &g_native_har_manager, g_native_har_manifests,
         DAEMON_NATIVE_HAR_CAPACITY, options.native_har_root,
         (uint32_t)geteuid());
+    if (status != HA_OK) goto cleanup;
+    status = daemon_register_native_hars(&g_native_har_manager);
     if (status != HA_OK) goto cleanup;
   }
   status = ha_service_manager_init(&service_manager, service_entries,

@@ -68,6 +68,10 @@ HA_API ha_status_t ha_native_har_find(
     const char *app_id,
     ha_native_har_manifest_t *out_manifest);
 
+HA_API ha_status_t ha_native_har_register_loaded(
+    ha_native_har_manager_t *manager,
+    const ha_native_har_manifest_t *manifest);
+
 HA_API ha_status_t ha_native_har_uninstall(
     ha_native_har_manager_t *manager,
     const char *app_id);

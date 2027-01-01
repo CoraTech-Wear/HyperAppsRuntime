@@ -81,6 +81,7 @@ int main(void) {
   assert(strcmp(manifest.version, "1.1.0") == 0);
   assert(ha_native_har_find(&manager, "demo.app", &manifest) == HA_OK);
   assert(strcmp(manifest.version, "1.1.0") == 0);
+  assert(ha_native_har_register_loaded(&manager, &manifest) == HA_ERR_BUSY);
   assert(ha_native_har_uninstall(&manager, "demo.app") == HA_OK);
   assert(ha_native_har_find(&manager, "demo.app", &manifest) == HA_ERR_NOT_FOUND);
 
