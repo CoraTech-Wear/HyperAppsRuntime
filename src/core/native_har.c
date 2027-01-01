@@ -310,6 +310,9 @@ ha_status_t ha_native_har_install(
   if (status != HA_ERR_NOT_FOUND) return status;
   if (lstat(manager->install_root, &root_info) != 0) {
     if (mkdir(manager->install_root, 0700) != 0) return HA_ERR_IO;
+    if (lstat(manager->install_root, &root_info) != 0 ||
+        root_info.st_uid != (uid_t)manager->trusted_uid ||
+        (root_info.st_mode & 0022) != 0) return HA_ERR_PERMISSION;
   } else if (!S_ISDIR(root_info.st_mode) ||
              root_info.st_uid != (uid_t)manager->trusted_uid ||
              (root_info.st_mode & 0022) != 0) return HA_ERR_PERMISSION;

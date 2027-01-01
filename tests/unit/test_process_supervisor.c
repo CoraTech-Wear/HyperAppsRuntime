@@ -76,6 +76,43 @@ int main(void) {
     assert(ha_process_start(&supervisor, bad_path, bad_args, &process) == HA_ERR_IO);
     assert(unlink(bad_path) == 0);
   }
+  {
+    int inherited[2];
+    int inherited_fd;
+    char *envp[] = {"CORA_TEST=ok", "PATH=/usr/bin:/bin", NULL};
+    char *args[] = {
+      "/bin/sh",
+      "-c",
+      "read line <&3 && test \"$CORA_TEST\" = ok && test \"$line\" = inherited",
+      "native-options-test",
+      NULL
+    };
+    ha_process_start_options_t options;
+    memset(&options, 0, sizeof(options));
+    options.struct_size = (uint32_t)sizeof(options);
+    options.environment = envp;
+    options.working_directory = "/tmp";
+    assert(pipe(inherited) == 0);
+    inherited_fd = inherited[0];
+    assert(write(inherited[1], "inherited\n", 10u) == 10);
+    assert(close(inherited[1]) == 0);
+    options.inherited_fds = &inherited_fd;
+    options.inherited_fd_count = 1u;
+    assert(ha_process_start_ex(&supervisor, "/bin/sh", args,
+                               &options, &process) == HA_OK);
+    for (unsigned i = 0u; i < 50u; ++i) {
+      assert(ha_process_supervisor_poll(&supervisor, 200u + (uint64_t)i,
+                                        &reaped) == HA_OK);
+      if (reaped != 0u) break;
+      { struct timespec delay = {0, 10000000L}; (void)nanosleep(&delay, NULL); }
+    }
+    assert(ha_process_get_status(&supervisor, process, &state,
+                                 &exit_code, &term_signal) == HA_OK);
+    assert(state == HA_PROCESS_EXITED);
+    assert(exit_code == 0);
+    assert(ha_process_release(&supervisor, process) == HA_OK);
+    assert(close(inherited[0]) == 0);
+  }
   puts("Linux process supervisor tests passed");
   return 0;
 }

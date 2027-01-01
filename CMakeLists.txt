@@ -34,6 +34,10 @@ set(HA_CORE_SOURCES
   src/service/service.c
   src/service/router.c
   src/service/policy.c
+  src/service/storage.c
+  src/service/logging.c
+  src/service/crypto.c
+  src/service/net.c
   src/client/client.c
   src/kits/filekit.c
   src/ipc/haip.c
@@ -163,6 +167,18 @@ if(HA_BUILD_TESTS)
   add_executable(ha_filekit_tests tests/unit/test_filekit.c)
   target_link_libraries(ha_filekit_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-filekit COMMAND ha_filekit_tests)
+  add_executable(ha_storage_tests tests/unit/test_storage.c)
+  target_link_libraries(ha_storage_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-storage COMMAND ha_storage_tests)
+  add_executable(ha_logging_tests tests/unit/test_logging.c)
+  target_link_libraries(ha_logging_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-logging COMMAND ha_logging_tests)
+  add_executable(ha_crypto_tests tests/unit/test_crypto.c)
+  target_link_libraries(ha_crypto_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-crypto COMMAND ha_crypto_tests)
+  add_executable(ha_net_tests tests/unit/test_net.c)
+  target_link_libraries(ha_net_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-net COMMAND ha_net_tests)
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)

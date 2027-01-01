@@ -12,6 +12,53 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/resource.h>
+
+extern char **environ;
+
+static ha_status_t validate_process_options(const ha_process_start_options_t *options) {
+  size_t i;
+  if (options == NULL) return HA_OK;
+  if (options->struct_size < sizeof(*options)) return HA_ERR_INVALID_ARGUMENT;
+  if (options->inherited_fd_count > HA_PROCESS_INHERITED_FD_MAX) return HA_ERR_LIMIT;
+  if (options->inherited_fd_count != 0u && options->inherited_fds == NULL)
+    return HA_ERR_INVALID_ARGUMENT;
+  for (i = 0u; i < options->inherited_fd_count; ++i) {
+    int fd = options->inherited_fds[i];
+    int flags;
+    if (fd < 3) return HA_ERR_INVALID_ARGUMENT;
+    flags = fcntl(fd, F_GETFD, 0);
+    if (flags < 0) return HA_ERR_IO;
+    if ((flags & FD_CLOEXEC) != 0) return HA_ERR_PERMISSION;
+  }
+  if (options->environment != NULL) {
+    for (i = 0u; options->environment[i] != NULL; ++i) {
+      if (options->environment[i][0] == '\0') return HA_ERR_INVALID_ARGUMENT;
+    }
+  }
+  return HA_OK;
+}
+
+static int fd_is_inherited(const ha_process_start_options_t *options, int fd) {
+  size_t i;
+  if (options == NULL) return 0;
+  for (i = 0u; i < options->inherited_fd_count; ++i) {
+    if (options->inherited_fds[i] == fd) return 1;
+  }
+  return 0;
+}
+
+static void close_child_fds(int pipe_write_fd,
+                            const ha_process_start_options_t *options) {
+  long limit = sysconf(_SC_OPEN_MAX);
+  int fd;
+  if (limit < 0) limit = 1024;
+  if (limit > 1048576) limit = 1048576;
+  for (fd = 3; fd < (int)limit; ++fd) {
+    if (fd == pipe_write_fd || fd_is_inherited(options, fd)) continue;
+    (void)close(fd);
+  }
+}
 
 static ha_process_slot_t *resolve_process(ha_process_supervisor_t *s, ha_process_ref_t ref) {
   ha_process_slot_t *slot;
@@ -46,8 +93,18 @@ ha_status_t ha_process_supervisor_set_exit_callback(
   return HA_OK;
 }
 
-ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
-                             char *const argv[], ha_process_ref_t *out_process) {
+ha_status_t ha_process_start(ha_process_supervisor_t *supervisor,
+                             const char *executable,
+                             char *const argv[],
+                             ha_process_ref_t *out_process) {
+  return ha_process_start_ex(supervisor, executable, argv, NULL, out_process);
+}
+
+ha_status_t ha_process_start_ex(ha_process_supervisor_t *s,
+                                const char *executable,
+                                char *const argv[],
+                                const ha_process_start_options_t *options,
+                                ha_process_ref_t *out_process) {
   struct stat info;
   size_t i;
   int pipefd[2];
@@ -59,6 +116,10 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
   if (s == NULL || executable == NULL || argv == NULL || argv[0] == NULL ||
       out_process == NULL || s->initialized == 0u || executable[0] != '/')
     return HA_ERR_INVALID_ARGUMENT;
+  {
+    ha_status_t options_status = validate_process_options(options);
+    if (options_status != HA_OK) return options_status;
+  }
   out_process->slot_index = 0u;
   out_process->generation = 0u;
   if (stat(executable, &info) < 0 || !S_ISREG(info.st_mode) || access(executable, X_OK) < 0)
@@ -83,7 +144,15 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
   }
   if (pid == 0) {
     (void)close(pipefd[0]);
-    execv(executable, argv);
+    close_child_fds(pipefd[1], options);
+    if (options != NULL && options->working_directory != NULL) {
+      if (options->working_directory[0] != '/' ||
+          chdir(options->working_directory) != 0) _exit(127);
+    }
+    if (options != NULL && options->environment != NULL)
+      execve(executable, argv, options->environment);
+    else
+      execve(executable, argv, environ);
     child_errno = errno;
     child_errno_offset = 0u;
     while (child_errno_offset < sizeof(child_errno)) {

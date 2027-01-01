@@ -22,6 +22,16 @@ typedef struct ha_process_ref {
   uint32_t generation;
 } ha_process_ref_t;
 
+#define HA_PROCESS_INHERITED_FD_MAX 16u
+
+typedef struct ha_process_start_options {
+  uint32_t struct_size;
+  char *const *environment;
+  const char *working_directory;
+  const int *inherited_fds;
+  size_t inherited_fd_count;
+} ha_process_start_options_t;
+
 typedef struct ha_process_slot {
   pid_t pid;
   uint32_t generation;
@@ -62,6 +72,13 @@ HA_API ha_status_t ha_process_start(
     ha_process_supervisor_t *supervisor,
     const char *executable,
     char *const argv[],
+    ha_process_ref_t *out_process);
+
+HA_API ha_status_t ha_process_start_ex(
+    ha_process_supervisor_t *supervisor,
+    const char *executable,
+    char *const argv[],
+    const ha_process_start_options_t *options,
     ha_process_ref_t *out_process);
 
 /* Request graceful termination; poll() escalates to SIGKILL after grace_ms. */
