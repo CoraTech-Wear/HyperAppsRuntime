@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "hyperapps/native_sdk.h"
 
 #include "hyperapps/runtime_logging.h"
