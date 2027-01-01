@@ -2,6 +2,7 @@
 #include "hyperapps/haip_connection_manager.h"
 
 #include <assert.h>
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -159,6 +160,15 @@ int main(void) {
 
   haip_connection_manager_close_all(&manager);
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, broker_pair) == 0);
+  /* Direct adoption must reject a descriptor lacking atomic CLOEXEC. */
+  assert(haip_connection_manager_adopt_broker_channel(
+      &manager, broker_pair[0], "broker.test", &adopted_slot) == HA_ERR_PERMISSION);
+  assert(slot.fd < 0);
+  {
+    int flags = fcntl(broker_pair[0], F_GETFD, 0);
+    assert(flags >= 0);
+    assert(fcntl(broker_pair[0], F_SETFD, flags | FD_CLOEXEC) == 0);
+  }
   assert(haip_connection_manager_adopt_broker_channel(
       &manager, broker_pair[0], "broker.test", &adopted_slot) == HA_OK);
   assert(adopted_slot == 0u);
