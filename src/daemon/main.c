@@ -675,8 +675,9 @@ int main(int argc, char **argv) {
   }
   if (options.registry_configured != 0u) {
     (void)fprintf(stderr,
-        "runtime: started; socket=%s; trusted_app_records=%zu; components=%zu; Broker mode remains disabled\n",
-        options.socket_path, app_count, component_count);
+        "runtime: started; socket=%s; trusted_app_records=%zu; components=%zu; Broker mode=%s\n",
+        options.socket_path, app_count, component_count,
+        options.broker_configured != 0u ? "enabled" : "disabled");
   } else {
     (void)fprintf(stderr,
         "runtime: started; socket=%s; no trusted app registry configured; Broker and ordinary clients remain rejected\n",
