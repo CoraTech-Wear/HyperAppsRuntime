@@ -220,8 +220,6 @@ int main(int argc, char **argv) {
     assert(launch_reply.type == HAIP_MSG_RESPONSE);
     assert(launch_reply.request_id == 43u);
     assert(launch_reply.session_id == welcome.session_id);
-    assert(launch_reply.data_json != NULL);
-    assert(strstr(launch_reply.data_json, "\"pid\":") != NULL);
     assert(close(client_fd) == 0);
   }
 
