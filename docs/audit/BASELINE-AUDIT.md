@@ -3,10 +3,10 @@
 - **Date:** 2027-01-01
 - **Repository:** `CoraTech-Wear/HyperAppsRuntime`
 - **Branch:** `fix/embedded-linux-compat`
-- **HEAD:** `fdb81f5be19d3c280356a97abc2a23e045a29a07` ("docs(audit): correct stage 0 evidence and broker ownership wording")
-- **Code baseline audited:** `79b12e96e2466d1f6905bb5b46bae2bfc595243f` ("docs: define daemon-owned broker integration plan"); commits `1e97374` and `fdb81f5` change only `docs/audit/BASELINE-AUDIT.md`.
+- **HEAD (audited acceptance revision):** `b5d83ac4b0406f811c317520e702d09f5d43ca4a` ("docs(audit): update stage 0 audit to acceptance head and module inventory")
+- **Code baseline audited:** `79b12e96e2466d1f6905bb5b46bae2bfc595243f` ("docs: define daemon-owned broker integration plan"). Since that baseline: `1e97374`/`fdb81f5` touch docs only; `d555f35` fixes two test fixtures; `b5d83ac` updates this audit.
 - **Baseline:** `main` at `76ca3d1a433af10587f2e4adef99c67769ea6484`
-- **PR:** [#33](https://github.com/CoraTech-Wear/HyperAppsRuntime/pull/33) — open, `mergeable_state=clean`, 132 commits, 39 files, +3142 / −92 (as of `fdb81f5`)
+- **PR:** [#33](https://github.com/CoraTech-Wear/HyperAppsRuntime/pull/33) — open, `mergeable_state=clean`, 134 commits, 40 files, +3183 / −94 (as of `b5d83ac`)
 - **Scope of this audit:** discover what the branch actually implements today before Stage 1 work. Every finding below cites a file:line or a CI run.
 
 ---
@@ -15,7 +15,7 @@
 
 ### 1.1 Branch state
 
-`git log main..HEAD --oneline | wc -l` → **132** commits. Recent 19 code/doc commits on top of the previously audited `8dff35c`, followed by the Stage 0 audit commits `1e97374` and `fdb81f5`:
+`git log main..HEAD --oneline | wc -l` → **134** commits (as of `b5d83ac`). Recent 19 code/doc commits on top of the previously audited `8dff35c`, followed by the Stage 0 audit commits `1e97374`, `fdb81f5`, `d555f35` (test fixes) and `b5d83ac`:
 
 | Area | Commits (short SHA) |
 |---|---|
@@ -28,16 +28,16 @@
 
 ### 1.2 CI at current HEAD
 
-Latest GitHub Actions run for HEAD: **`53117884911`** (`pull_request`, completed **success**, head SHA `fdb81f5be19d3c280356a97abc2a23e045a29a07`, <https://github.com/CoraTech-Wear/HyperAppsRuntime/actions/runs/53117884911>):
+Latest GitHub Actions run for the audited revision: **`53123548772`** (`pull_request`, completed **success**, head SHA `b5d83ac4b0406f811c317520e702d09f5d43ca4a`, <https://github.com/CoraTech-Wear/HyperAppsRuntime/actions/runs/53123548772>):
 
 | Job | Result | timestamps (UTC) | Key steps |
 |---|---|---|---|
-| `Core / gcc` | success | 09:14:24 → 09:14:46 | Configure, Build, Test, Verify minimal configuration |
-| `Core / clang` | success | 09:14:24 → 09:14:32 | Configure, Build, Test |
-| `ARMv7 EABI5 hard-float cross-build` | success | 09:14:40 → 09:15:30 | Core build, Daemon build, ELF ABI/loader verify |
+| `Core / gcc` | success | 10:08:22 → 10:08:37 | Configure, Build, Test, Verify minimal configuration |
+| `Core / clang` | success | 10:08:22 → 10:08:40 | Configure, Build, Test |
+| `ARMv7 EABI5 hard-float cross-build` | success | 10:08:42 → 10:09:32 | Core build, Daemon build, ELF ABI/loader verify |
 
-- Job conclusions above were read from the GitHub Actions API (`/actions/runs/53117884911/jobs`) on 2027-01-01.
-- Earlier runs `53097450416` (on `79b12e9`) and `53117176510` (on `1e97374`) also passed; `53117884911` adds only the `fdb81f5` document correction and re-confirms all three jobs.
+- Job conclusions above were read from the GitHub Actions API (`/actions/runs/53123548772/jobs`) on 2027-01-01.
+- Earlier runs `53097450416` (`79b12e9`), `53117176510` (`1e97374`) and `53117884911` (`fdb81f5`) also passed; `53123548772` covers the acceptance test fixes and audit update and re-confirms all three jobs.
 - CI is a `ubuntu-latest` runner with **glibc host headers**; the ARMv7 job uses `gcc-arm-linux-gnueabihf` with its default sysroot. That is an ABI check only, **not** X5 glibc 2.23 sysroot validation, **not** uClibc, **not** AArch64.
 - No Clang/ARMv7/uClibc device runtime evidence exists. Everything target-side is `NOT DEVICE VERIFIED`.
 
@@ -50,7 +50,7 @@ Environment: `gcc (Debian 14.2.0-19) 14.2.0`, x86_64 Linux; `cmake` and `clang` 
 **1) Host GCC compile (25 source files: 24 Core/platform sources + `src/daemon/main.c`)**
 
 ```sh
-cd /root/userdata/workspace/HyperAppsRuntime   # repo root in audit sandbox; HEAD fdb81f5be19d3c280356a97abc2a23e045a29a07
+cd /root/userdata/workspace/HyperAppsRuntime   # repo root in audit sandbox; audited revision b5d83ac4b0406f811c317520e702d09f5d43ca4a
 mkdir -p /tmp/stage0-results/obj
 for f in src/core/*.c src/ipc/*.c src/service/*.c src/client/*.c src/kits/*.c \
          src/platform/linux/*.c src/daemon/main.c; do
@@ -138,7 +138,7 @@ Acceptance history / fixes made while producing this result:
 | 3.5 | `adopt_broker_channel` rejects non-CLOEXEC descriptor, still sets `O_NONBLOCK`, ownership only on `HA_OK` | `src/platform/linux/haip_connection_manager.c:195-213`; header `include/hyperapps/haip_connection_manager.h:88-97`; test `test_haip_connection_manager.c:163-176` | **confirmed** |
 | 3.6 | `docs/architecture/DAEMON-BROKER-INTEGRATION-v0.1.md` exists with the listed gap analysis | file present, HEAD commit `79b12e9`; sections §2/§7/§8/§11 match code state | **confirmed** |
 
-All six claims are true as of code baseline `79b12e9` (HEAD `fdb81f5` and the earlier audit commit add only `docs/audit/BASELINE-AUDIT.md`). Nothing in this audit relies on the historical CI runs mentioned in the roadmap; GitHub Actions run `53117884911` (on `fdb81f5`) is the current one.
+All six claims are true as of code baseline `79b12e9`; later commits touch only `docs/audit/BASELINE-AUDIT.md` and two test fixtures (`d555f35`). Nothing in this audit relies on the historical CI runs mentioned in the roadmap; GitHub Actions run `53123548772` (on `b5d83ac`) is the current one.
 
 ---
 
@@ -306,12 +306,12 @@ Tests (executor report; commands and captured summary lines in §1.3):
 - No production library code changed in this stage; only test fixtures
 Build matrix:
 - Host GCC: PASS (executor report, this sandbox; reproducible commands in §1.3)
-- Host Clang: NOT RUN locally (no clang); CI run 53117884911 job "Core / clang" SUCCESS
+- Host Clang: NOT RUN locally (no clang); CI run 53123548772 job "Core / clang" SUCCESS
 - ARMv7: NOT RUN locally (no toolchain); CI job "ARMv7 EABI5 hard-float cross-build" SUCCESS (ABI-only, glibc host sysroot)
 - AArch64: NOT RUN — no toolchain, no CI job
 - uClibc compatibility: NOT VERIFIED — no toolchain, no CI job
 Security review:
-- Verified roadmap §3.1–3.6 fixes are present at code baseline 79b12e9 (audit HEAD fdb81f5 adds only docs/audit/BASELINE-AUDIT.md)
+- Verified roadmap §3.1–3.6 fixes are present at code baseline 79b12e9 (later commits are audit doc + test fixture fixes)
 - Confirmed no daemon wiring for broker/supervisor/launch registry/module stack; daemon remains fail-closed (empty registry)
 - Confirmed launch_registry_match irreversible consume, no per-slot close API, PID-only exit callback, blocking poll loop remain as gaps for Stages 3–6
 Known limitations:
@@ -320,7 +320,7 @@ Known limitations:
 Device verification:
 - NOT DEVICE VERIFIED (all targets)
 Commit:
-- 1e97374, fdb81f5 (Stage 0 audit + doc correction); acceptance correction commit follows on top
+- 1e97374, fdb81f5, d555f35 (test fixes), b5d83ac (audit update)
 
 Next stage:
 - Stage 1: Trusted App Registry Loader
