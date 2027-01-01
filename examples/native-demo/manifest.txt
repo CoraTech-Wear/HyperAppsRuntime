@@ -1,0 +1,6 @@
+HAPKG 1
+APP demo.app 1.0.0
+NATIVE demo.component 1 0 bin/cora-native-demo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+PERMISSION storage.private
+PERMISSION logging.write
+END 2

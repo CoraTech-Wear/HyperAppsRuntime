@@ -7,6 +7,8 @@
 #include "hyperapps/secure_random.h"
 #include "hyperapps/app_registry.h"
 #include "hyperapps/app_registry_loader.h"
+#include "hyperapps/launch_registry.h"
+#include "hyperapps/process_supervisor.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -32,6 +34,8 @@
 #define DAEMON_APP_REGISTRY_CAPACITY 64u
 #define DAEMON_APP_COMPONENT_CAPACITY 128u
 #define DAEMON_REGISTRY_SCRATCH_SIZE HA_APP_REGISTRY_MAX_FILE_SIZE
+#define DAEMON_LAUNCH_CAPACITY 16u
+#define DAEMON_PROCESS_CAPACITY 16u
 
 static volatile sig_atomic_t g_stop_requested = 0;
 static haip_connection_slot_t g_slots[DAEMON_MAX_CLIENTS];
@@ -39,6 +43,10 @@ static uint8_t g_rx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
 static char g_tx_buffers[DAEMON_MAX_CLIENTS][DAEMON_FRAME_CAPACITY];
 static char g_response_buffers[DAEMON_MAX_CLIENTS][DAEMON_MAX_FRAME_SIZE];
 static char g_error_buffers[DAEMON_MAX_CLIENTS][64u];
+static ha_launch_entry_t g_launch_entries[DAEMON_LAUNCH_CAPACITY];
+static ha_launch_registry_t g_launch_registry;
+static ha_process_slot_t g_process_slots[DAEMON_PROCESS_CAPACITY];
+static ha_process_supervisor_t g_process_supervisor;
 
 typedef struct daemon_service_context {
   ha_service_router_t *router;
@@ -60,6 +68,22 @@ static uint64_t monotonic_time_ms(void) {
   if (clock_gettime(CLOCK_MONOTONIC, &value) != 0 || value.tv_sec < 0) return 0u;
   return (uint64_t)value.tv_sec * UINT64_C(1000) +
          (uint64_t)value.tv_nsec / UINT64_C(1000000);
+}
+
+static void on_process_exit(pid_t pid, void *context) {
+  ha_launch_registry_t *registry = (ha_launch_registry_t *)context;
+  if (registry != NULL) (void)ha_launch_registry_revoke_pid(registry, (uint32_t)pid);
+  (void)fprintf(stderr, "runtime: child exited pid=%ld\n", (long)pid);
+}
+
+static void on_haip_close(void *context,
+                          haip_connection_manager_t *manager,
+                          size_t slot_index,
+                          haip_connection_close_reason_t reason) {
+  (void)context;
+  (void)manager;
+  (void)fprintf(stderr, "runtime: HAIP slot closed index=%zu reason=%d\n",
+                slot_index, (int)reason);
 }
 
 static void request_stop(int signal_number) {
@@ -378,6 +402,15 @@ int main(int argc, char **argv) {
   if (status != HA_OK) goto cleanup;
   status = ha_runtime_start(runtime);
   if (status != HA_OK) goto cleanup;
+  status = ha_launch_registry_init(&g_launch_registry, g_launch_entries,
+                                   DAEMON_LAUNCH_CAPACITY);
+  if (status != HA_OK) goto cleanup;
+  status = ha_process_supervisor_init(&g_process_supervisor, g_process_slots,
+                                      DAEMON_PROCESS_CAPACITY);
+  if (status != HA_OK) goto cleanup;
+  status = ha_process_supervisor_set_exit_callback(
+      &g_process_supervisor, on_process_exit, &g_launch_registry);
+  if (status != HA_OK) goto cleanup;
   status = ha_service_manager_init(&service_manager, service_entries,
                                    sizeof(service_entries) / sizeof(service_entries[0]));
   if (status != HA_OK) goto cleanup;
@@ -430,6 +463,9 @@ int main(int argc, char **argv) {
       DAEMON_MAX_CLIENTS, DAEMON_MAX_FRAME_SIZE,
       resolve_peer_identity, generate_session_id, on_client_message, &service_context);
   if (status != HA_OK) goto cleanup;
+  status = haip_connection_manager_set_close_callback(
+      &connections, on_haip_close, &service_context);
+  if (status != HA_OK) goto cleanup;
   if (options.registry_configured != 0u) {
     (void)fprintf(stderr,
         "runtime: started; socket=%s; trusted_app_records=%zu; components=%zu; Broker mode remains disabled\n",
@@ -442,6 +478,15 @@ int main(int argc, char **argv) {
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
     status = haip_connection_manager_poll_once(&connections, 250);
+    {
+      size_t reaped_count = 0u;
+      ha_status_t process_status = ha_process_supervisor_poll(
+          &g_process_supervisor, monotonic_time_ms(), &reaped_count);
+      if (process_status != HA_OK) {
+        (void)fprintf(stderr, "runtime: process supervisor poll failed (%d)\n",
+                      process_status);
+      }
+    }
     {
       size_t stopped_count = 0u;
       ha_status_t collect_status = ha_service_collect_idle(

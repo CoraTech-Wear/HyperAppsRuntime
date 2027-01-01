@@ -15,6 +15,7 @@ option(HA_ENABLE_PROCESS_MANAGER "Enable daemon process manager" OFF)
 option(HA_ENABLE_DYNAMIC_MODULES "Enable dynamic native modules" OFF)
 option(HA_ENABLE_UNIX_SOCKET "Enable Linux Unix Domain Socket transport adapter" OFF)
 option(HA_BUILD_DAEMON "Build the Linux Runtime Daemon executable" OFF)
+option(HA_BUILD_NATIVE_EXAMPLE "Build the Native SDK example application" OFF)
 
 if(HA_BUILD_DAEMON AND NOT HA_ENABLE_UNIX_SOCKET)
   message(FATAL_ERROR "HA_BUILD_DAEMON requires HA_ENABLE_UNIX_SOCKET=ON")
@@ -45,6 +46,7 @@ set(HA_CORE_SOURCES
   src/ipc/haip_session.c
   src/ipc/module_router.c
   src/ipc/module_pending.c
+  src/sdk/native_sdk.c
 )
 
 if(HA_ENABLE_PROCESS_MANAGER AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -103,6 +105,13 @@ if(HA_BUILD_DAEMON)
   target_link_libraries(hyperapps-runtime PRIVATE HyperAppsRuntime::Core)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(hyperapps-runtime PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+  endif()
+endif()
+if(HA_BUILD_NATIVE_EXAMPLE)
+  add_executable(cora-native-demo examples/native-demo/main.c)
+  target_link_libraries(cora-native-demo PRIVATE HyperAppsRuntime::Core)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(cora-native-demo PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
   endif()
 endif()
 if(HA_BUILD_TESTS)
