@@ -109,6 +109,14 @@ HA_API ha_status_t haip_connection_manager_send(
     size_t slot_index,
     const haip_message_t *message);
 
+/*
+ * Close one client slot. Closing an already-empty slot is successful.
+ * The slot's caller-owned buffers remain configured and may be reused.
+ */
+HA_API ha_status_t haip_connection_manager_close_slot(
+    haip_connection_manager_t *manager,
+    size_t slot_index);
+
 /* Close all accepted clients; does not close the listening server. */
 HA_API void haip_connection_manager_close_all(
     haip_connection_manager_t *manager);
