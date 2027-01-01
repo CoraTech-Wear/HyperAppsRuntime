@@ -87,7 +87,10 @@ HA_API ha_status_t haip_connection_manager_init(
  * the broker control channel and bind app_id to a verified launch record
  * before calling this function. This function does not authenticate a broker,
  * verify package metadata, or establish process-exit revocation.
- * Ownership of connected_fd transfers to the manager only on HA_OK.
+ * connected_fd must already have FD_CLOEXEC set atomically by the
+ * descriptor-receive operation (for SCM_RIGHTS, use MSG_CMSG_CLOEXEC).
+ * This function rejects descriptors without FD_CLOEXEC rather than setting it
+ * with a racy fcntl(). Ownership transfers only on HA_OK.
  */
 HA_API ha_status_t haip_connection_manager_adopt_broker_channel(
     haip_connection_manager_t *manager,
