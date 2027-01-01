@@ -1,6 +1,6 @@
 # Module ABI over HAIP v0.1
 
-**Status:** Transport mapping proposal for the v1 implementation slice  
+**Status:** Mapping specification; session-safe Pending correlation implemented, daemon dispatch integration pending  
 **Scope:** Local Native/WASM module RPC over the existing HAIP v0.1 JSON stream  
 **Non-goal:** Defining the future bulk-data channel
 
@@ -42,7 +42,7 @@ On provider RESPONSE, the Runtime validates the provider session and Runtime-wid
 
 A response or cancellation from the wrong provider session MUST be rejected. Late, duplicate, or unknown responses MUST NOT complete another request. Closing either endpoint session MUST revoke the corresponding pending calls: caller-session closure cancels provider work; provider-session closure completes caller requests with `HA_ERR_DISCONNECTED`.
 
-The Runtime-wide correlation allocator and Pending table are owner-thread-only in the initial implementation. If multi-threaded dispatch is introduced later, allocation and table mutation must be serialized or protected by an explicit synchronization design.
+The Pending table now allocates nonzero Runtime-wide IDs, skips IDs that are still active (including wraparound), and is owner-thread-only. Each entry stores caller app/session/original request ID and provider app/session separately. Provider completion checks the authenticated provider session; caller cancellation is keyed by caller session plus original request ID. Caller teardown cancels provider work without invoking a callback into a destroyed caller context. Provider teardown completes only calls bound to that exact provider session. Results are validated, including typed values, and error responses are forbidden from carrying result values. If multi-threaded dispatch is introduced later, allocation and table mutation must be serialized or protected by an explicit synchronization design.
 
 ## 4. Payload representation
 
