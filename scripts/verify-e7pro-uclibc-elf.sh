@@ -42,7 +42,7 @@ if printf '%s\n' "$program_headers" | grep -q 'Requesting program interpreter'; 
   interpreter=$(printf '%s\n' "$program_headers" |
     sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')
   case "$interpreter" in
-    /lib/ld-uClibc.so.1|/lib/ld-uClibc-*.so.1) ;;
+    /lib/ld-uClibc.so.0|/lib/ld-uClibc.so.1|/lib/ld-uClibc-*.so.0|/lib/ld-uClibc-*.so.1) ;;
     *)
       echo "Unexpected E7Pro uClibc interpreter: $interpreter" >&2
       exit 1
@@ -53,6 +53,10 @@ fi
 dynamic=$("$readelf_bin" -d "$elf" 2>/dev/null || true)
 if printf '%s\n' "$dynamic" | grep -Eq 'glibc_[^ ]+|GLIBC_[^ ]+'; then
   echo "Unexpected glibc version dependency: $elf" >&2
+  exit 1
+fi
+if printf '%s\n' "$dynamic" | grep -Eq 'libc\.so\.6|ld-linux-armhf\.so\.3'; then
+  echo "Unexpected glibc dynamic dependency: $elf" >&2
   exit 1
 fi
 

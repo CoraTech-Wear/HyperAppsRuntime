@@ -47,7 +47,7 @@ HyperVM is the WASM execution subsystem. The initial engine is WAMR behind a pri
 - HAIP connection slots now expose owner-thread close notifications for explicit close, EOF, protocol, send, receive and poll failures.
 - The Linux Daemon can load an installer-protected app registry through `--app-registry-root`, `--app-registry-file`, and `--registry-trusted-uid`; missing or invalid registry configuration remains fail-closed.
 - GitHub Actions publishes a labeled E7Pro ARMv7 deployment artifact with `build-info.json`, `manifest.json`, and binary SHA256 metadata. This remains `NOT DEVICE VERIFIED` until actual E7Pro execution.
-- The `E7Pro uClibc Target Build` workflow uses a pinned vendor SDK from `E7PRO_SDK_URL` and `E7PRO_SDK_SHA256`; it does not substitute the generic Ubuntu ARM glibc toolchain.
+- The `E7Pro uClibc Target Build` workflow downloads the same pinned Bootlin uClibc-ng toolchain used by `CoraTech-Wear/hyperfile-e7pro`; it does not substitute the generic Ubuntu ARM glibc toolchain.
 - Native HAR v0.1 manifest, find/install/update/uninstall primitives and unit coverage are implemented in the `feature/native-runtime-v0.1` branch. Full launcher, signature, process and daemon integration remain in progress.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
