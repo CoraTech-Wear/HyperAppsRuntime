@@ -174,7 +174,26 @@ int main(void) {
   assert(adopted_slot == 0u);
   assert(strcmp(slot.trusted_app_id, "broker.test") == 0);
   assert(slot.fd == broker_pair[0]);
-  haip_connection_manager_close_all(&manager);
+  assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
+  assert(slot.fd == -1);
+  assert(slot.trusted_app_id[0] == '\\0');
+  assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
+  assert(haip_connection_manager_send(&manager, 0u, &message) == HA_ERR_DISCONNECTED);
+  assert(haip_connection_manager_close_slot(&manager, 1u) == HA_ERR_INVALID_ARGUMENT);
+  assert(close(broker_pair[1]) == 0);
+
+  /* A closed slot retains its caller-owned buffers and can be reused. */
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, broker_pair) == 0);
+  {
+    int flags = fcntl(broker_pair[0], F_GETFD, 0);
+    assert(flags >= 0);
+    assert(fcntl(broker_pair[0], F_SETFD, flags | FD_CLOEXEC) == 0);
+  }
+  assert(haip_connection_manager_adopt_broker_channel(
+      &manager, broker_pair[0], "broker.again", &adopted_slot) == HA_OK);
+  assert(adopted_slot == 0u);
+  assert(strcmp(slot.trusted_app_id, "broker.again") == 0);
+  assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(close(broker_pair[1]) == 0);
   assert(close(client_fd) == 0);
   assert(haip_unix_server_close(&server) == HA_OK);
