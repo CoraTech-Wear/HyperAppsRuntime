@@ -66,7 +66,7 @@ static ha_launch_entry_t *find_registration(
   size_t i;
   /* The public registration struct may be caller-constructed; never pass an
    * unterminated app_id to strcmp(). */
-  if (memchr(registration->app_id, '\\0', sizeof(registration->app_id)) == NULL ||
+  if (memchr(registration->app_id, '\0', sizeof(registration->app_id)) == NULL ||
       !valid_app_id(registration->app_id) || registration->child_pid == 0u)
     return NULL;
   for (i = 0u; i < registry->capacity; ++i) {
