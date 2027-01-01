@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "hyperapps/process_supervisor.h"
 
 #include <errno.h>
@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <fcntl.h>
 
@@ -65,17 +66,16 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
     if (s->slots[i].state == HA_PROCESS_EMPTY) { slot = &s->slots[i]; break; }
   }
   if (slot == NULL) return HA_ERR_LIMIT;
-  if (pipe(pipefd) < 0) return HA_ERR_IO;
   /*
-   * Mark both ends: the read end is normally closed before exec in the child,
-   * but must not leak through an unrelated concurrent fork/exec path.
+   * Use pipe2 through the Linux syscall ABI so CLOEXEC is set atomically
+   * without depending on a newer libc wrapper (important for uClibc targets).
    */
-  if (fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) < 0 ||
-      fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0) {
-    (void)close(pipefd[0]);
-    (void)close(pipefd[1]);
-    return HA_ERR_IO;
-  }
+#if defined(SYS_pipe2)
+  if (syscall(SYS_pipe2, pipefd, O_CLOEXEC) < 0) return HA_ERR_IO;
+#else
+  errno = ENOSYS;
+  return HA_ERR_IO;
+#endif
   pid = fork();
   if (pid < 0) {
     (void)close(pipefd[0]); (void)close(pipefd[1]); return HA_ERR_IO;
