@@ -45,6 +45,12 @@ ha_status_t ha_secure_random_bytes(void *buffer, size_t length) {
     return HA_ERR_IO;
   }
 
-  if (close(fd) < 0) return HA_ERR_IO;
+  /*
+   * The requested bytes have been read successfully. A close() error must
+   * not turn a successful CSPRNG read into a failure: on Linux the descriptor
+   * is released even when close() reports EINTR, so do not retry close() and
+   * risk closing a subsequently reused descriptor.
+   */
+  (void)close(fd);
   return HA_OK;
 }
