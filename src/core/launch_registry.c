@@ -64,6 +64,11 @@ static ha_launch_entry_t *find_registration(
     const ha_broker_registration_t *registration,
     uint64_t broker_epoch) {
   size_t i;
+  /* The public registration struct may be caller-constructed; never pass an
+   * unterminated app_id to strcmp(). */
+  if (memchr(registration->app_id, '\\0', sizeof(registration->app_id)) == NULL ||
+      !valid_app_id(registration->app_id) || registration->child_pid == 0u)
+    return NULL;
   for (i = 0u; i < registry->capacity; ++i) {
     ha_launch_entry_t *entry = &registry->entries[i];
     if (entry->active != 0u && entry->broker_epoch == broker_epoch &&
