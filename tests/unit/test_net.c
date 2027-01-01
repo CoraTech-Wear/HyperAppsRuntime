@@ -1,6 +1,7 @@
 #include "hyperapps/runtime_net.h"
 
 #include <assert.h>
+#include <stdio.h>
 
 int main(void) {
   char body[128];
