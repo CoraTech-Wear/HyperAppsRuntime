@@ -9,6 +9,8 @@
 #include "hyperapps/app_registry_loader.h"
 #include "hyperapps/launch_registry.h"
 #include "hyperapps/process_supervisor.h"
+#include "hyperapps/launch_broker_linux.h"
+#include "hyperapps/broker_control.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -23,6 +25,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <poll.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -47,6 +50,9 @@ static ha_launch_entry_t g_launch_entries[DAEMON_LAUNCH_CAPACITY];
 static ha_launch_registry_t g_launch_registry;
 static ha_process_slot_t g_process_slots[DAEMON_PROCESS_CAPACITY];
 static ha_process_supervisor_t g_process_supervisor;
+static int g_broker_listener_fd = -1;
+static int g_broker_control_fd = -1;
+static uint64_t g_broker_epoch = 0u;
 
 typedef struct daemon_service_context {
   ha_service_router_t *router;
@@ -59,9 +65,13 @@ typedef struct daemon_options {
   char socket_path[DAEMON_PATH_CAPACITY];
   char registry_root[DAEMON_PATH_CAPACITY];
   char registry_file[HA_APP_REGISTRY_FILE_NAME_MAX + 1u];
+  char broker_name[101u];
   uint32_t registry_trusted_uid;
+  uid_t broker_uid;
+  gid_t broker_gid;
   uint8_t registry_configured;
   uint8_t registry_uid_configured;
+  uint8_t broker_configured;
 } daemon_options_t;
 
 static uint64_t monotonic_time_ms(void) {
@@ -92,6 +102,158 @@ static void on_haip_close(void *context,
                 slot_index, (int)reason);
 }
 
+static void broker_close_control_epoch(ha_launch_registry_t *launch_registry) {
+  if (g_broker_control_fd >= 0) {
+    (void)close(g_broker_control_fd);
+    g_broker_control_fd = -1;
+  }
+  if (launch_registry != NULL && g_broker_epoch != 0u) {
+    (void)ha_launch_registry_revoke_epoch(launch_registry, g_broker_epoch);
+  }
+  g_broker_epoch = 0u;
+}
+
+static ha_status_t broker_accept_registration(
+    const daemon_options_t *options,
+    ha_launch_registry_t *launch_registry,
+    ha_app_registry_t *app_registry,
+    haip_connection_manager_t *connections) {
+  ha_broker_registration_t registration;
+  int channel_fd = -1;
+  const char *trusted_app_id = NULL;
+  size_t slot_index = SIZE_MAX;
+  ha_status_t status;
+  ha_app_record_t app_record;
+
+  if (g_broker_control_fd < 0 || g_broker_epoch == 0u ||
+      options == NULL || launch_registry == NULL ||
+      app_registry == NULL || connections == NULL)
+    return HA_ERR_BAD_STATE;
+
+  status = ha_broker_linux_receive_registration(
+      g_broker_control_fd,
+      (uid_t)options->broker_uid,
+      (gid_t)options->broker_gid,
+      (uid_t)geteuid(),
+      &registration,
+      &channel_fd);
+  if (status != HA_OK) return status;
+
+  status = ha_app_registry_find(app_registry, registration.app_id, &app_record);
+  if (status != HA_OK || app_record.enabled == 0u ||
+      app_record.registered == 0u) {
+    (void)close(channel_fd);
+    return HA_ERR_PERMISSION;
+  }
+
+  status = ha_launch_registry_begin_match(
+      launch_registry, &registration, g_broker_epoch, &trusted_app_id);
+  if (status != HA_OK) {
+    (void)close(channel_fd);
+    return status;
+  }
+
+  status = haip_connection_manager_adopt_broker_channel(
+      connections, channel_fd, trusted_app_id, &slot_index);
+  if (status != HA_OK) {
+    (void)close(channel_fd);
+    (void)ha_launch_registry_abort_match(
+        launch_registry, &registration, g_broker_epoch);
+    return status;
+  }
+
+  status = ha_launch_registry_commit_match(
+      launch_registry, &registration, g_broker_epoch);
+  if (status != HA_OK) {
+    (void)haip_connection_manager_close_slot(connections, slot_index);
+    (void)ha_launch_registry_abort_match(
+        launch_registry, &registration, g_broker_epoch);
+    return status;
+  }
+
+  status = ha_launch_registry_bind_slot(
+      launch_registry, &registration, g_broker_epoch,
+      (uint32_t)slot_index);
+  if (status != HA_OK) {
+    (void)haip_connection_manager_close_slot(connections, slot_index);
+    (void)ha_launch_registry_abort_match(
+        launch_registry, &registration, g_broker_epoch);
+    return status;
+  }
+
+  return HA_OK;
+}
+
+static ha_status_t broker_poll_once(
+    const daemon_options_t *options,
+    ha_launch_registry_t *launch_registry,
+    ha_app_registry_t *app_registry,
+    haip_connection_manager_t *connections) {
+  struct pollfd descriptors[2];
+  nfds_t count = 0u;
+  int ready;
+
+  if (!options->broker_configured) return HA_ERR_NOT_SUPPORTED;
+
+  if (g_broker_control_fd < 0) {
+    descriptors[count].fd = g_broker_listener_fd;
+    descriptors[count].events = POLLIN;
+    descriptors[count].revents = 0;
+    count++;
+  } else {
+    descriptors[count].fd = g_broker_control_fd;
+    descriptors[count].events = POLLIN;
+    descriptors[count].revents = 0;
+    count++;
+  }
+
+  ready = poll(descriptors, count, 0);
+  if (ready < 0 && errno == EINTR) return HA_ERR_BUSY;
+  if (ready < 0) return HA_ERR_IO;
+  if (ready == 0) return HA_ERR_BUSY;
+
+  if (g_broker_control_fd < 0 &&
+      (descriptors[0].revents & POLLIN) != 0) {
+    int control_fd = -1;
+    ha_status_t status = ha_broker_linux_accept_control(
+        g_broker_listener_fd,
+        (uid_t)options->broker_uid,
+        (gid_t)options->broker_gid,
+        (uid_t)geteuid(),
+        &control_fd);
+    if (status == HA_ERR_BUSY) return HA_ERR_BUSY;
+    if (status != HA_OK) return status;
+    g_broker_control_fd = control_fd;
+    g_broker_epoch = 0u;
+    if (ha_secure_random_bytes(&g_broker_epoch, sizeof(g_broker_epoch)) != HA_OK ||
+        g_broker_epoch == 0u) {
+      broker_close_control_epoch(launch_registry);
+      return HA_ERR_IO;
+    }
+    return HA_OK;
+  }
+
+  if (g_broker_control_fd >= 0 &&
+      (descriptors[0].revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
+    broker_close_control_epoch(launch_registry);
+    return HA_OK;
+  }
+
+  if (g_broker_control_fd >= 0 &&
+      (descriptors[0].revents & POLLIN) != 0) {
+    ha_status_t status = broker_accept_registration(
+        options, launch_registry, app_registry, connections);
+    if (status == HA_ERR_BUSY) return HA_ERR_BUSY;
+    if (status != HA_OK) {
+      (void)close(g_broker_control_fd);
+      g_broker_control_fd = -1;
+      broker_close_control_epoch(launch_registry);
+      return status;
+    }
+  }
+  return HA_OK;
+}
+
 static void request_stop(int signal_number) {
   (void)signal_number;
   g_stop_requested = 1;
@@ -110,9 +272,10 @@ static void print_usage(const char *program) {
   (void)fprintf(stdout,
       "Usage: %s [--runtime-root PATH] [--socket-path PATH]\n"
       "       %s --app-registry-root PATH --app-registry-file NAME --registry-trusted-uid UID\n"
+      "       %s [--broker-name NAME --broker-uid UID --broker-gid GID]\n"
       "       %s --help\n"
       "Runs the Runtime Daemon in the foreground.\n",
-      program, program, program);
+      program, program, program, program);
 }
 
 static int parse_u32(const char *text, uint32_t *out) {
@@ -163,6 +326,22 @@ static int parse_options(int argc, char **argv, daemon_options_t *options) {
       options->registry_uid_configured = 1u;
       continue;
     }
+    if (strcmp(argv[i], "--broker-name") == 0 && i + 1 < argc) {
+      if (!copy_path(options->broker_name, sizeof(options->broker_name), argv[++i])) return 0;
+      continue;
+    }
+    if (strcmp(argv[i], "--broker-uid") == 0 && i + 1 < argc) {
+      uint32_t value;
+      if (!parse_u32(argv[++i], &value)) return 0;
+      options->broker_uid = (uid_t)value;
+      continue;
+    }
+    if (strcmp(argv[i], "--broker-gid") == 0 && i + 1 < argc) {
+      uint32_t value;
+      if (!parse_u32(argv[++i], &value)) return 0;
+      options->broker_gid = (gid_t)value;
+      continue;
+    }
     return 0;
   }
   if (options->registry_root[0] != '\0' ||
@@ -172,6 +351,17 @@ static int parse_options(int argc, char **argv, daemon_options_t *options) {
         options->registry_file[0] == '\0' ||
         options->registry_uid_configured == 0u) return 0;
     options->registry_configured = 1u;
+  }
+  {
+    int broker_fields =
+        (options->broker_name[0] != '\0') +
+        (options->broker_uid != 0u) +
+        (options->broker_gid != 0u);
+    if (broker_fields != 0 && broker_fields != 3) return 0;
+    if (broker_fields == 3) {
+      if (options->broker_uid == (uid_t)geteuid()) return 0;
+      options->broker_configured = 1u;
+    }
   }
   if (options->socket_path[0] == '\0') {
     written = snprintf(options->socket_path, sizeof(options->socket_path),
@@ -473,6 +663,16 @@ int main(int argc, char **argv) {
   status = haip_connection_manager_set_close_callback(
       &connections, on_haip_close, &service_context);
   if (status != HA_OK) goto cleanup;
+  if (options.broker_configured != 0u) {
+    status = ha_broker_linux_open_control_listener(
+        options.broker_name, 4, &g_broker_listener_fd);
+    if (status != HA_OK) {
+      (void)fprintf(stderr,
+          "runtime: failed to open authenticated Broker listener (%d)\n",
+          status);
+      goto cleanup;
+    }
+  }
   if (options.registry_configured != 0u) {
     (void)fprintf(stderr,
         "runtime: started; socket=%s; trusted_app_records=%zu; components=%zu; Broker mode remains disabled\n",
@@ -485,6 +685,16 @@ int main(int argc, char **argv) {
   exit_code = EXIT_SUCCESS;
   while (g_stop_requested == 0) {
     status = haip_connection_manager_poll_once(&connections, 250);
+    if (options.broker_configured != 0u) {
+      ha_status_t broker_status = broker_poll_once(
+          &options, &g_launch_registry, &app_registry, &connections);
+      if (broker_status != HA_OK &&
+          broker_status != HA_ERR_BUSY &&
+          broker_status != HA_ERR_NOT_SUPPORTED) {
+        (void)fprintf(stderr,
+            "runtime: Broker control poll failed (%d)\n", broker_status);
+      }
+    }
     {
       size_t reaped_count = 0u;
       ha_status_t process_status = ha_process_supervisor_poll(
@@ -510,6 +720,11 @@ int main(int argc, char **argv) {
   }
 
 cleanup:
+  broker_close_control_epoch(&g_launch_registry);
+  if (g_broker_listener_fd >= 0) {
+    (void)close(g_broker_listener_fd);
+    g_broker_listener_fd = -1;
+  }
   haip_connection_manager_close_all(&connections);
   (void)haip_unix_server_close(&server);
   if (runtime != NULL) {
