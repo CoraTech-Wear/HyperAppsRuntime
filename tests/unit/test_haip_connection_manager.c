@@ -197,9 +197,11 @@ int main(void) {
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(slot.fd == -1);
   assert(slot.trusted_app_id[0] == '\0');
-  assert(context.close_events == 1u);
+  assert(context.close_events == 2u);
   assert(context.last_close_reason == HAIP_CONNECTION_CLOSED_EXPLICIT);
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
+  /* Idempotent close must not emit a second close notification. */
+  assert(context.close_events == 2u);
   assert(haip_connection_manager_send(&manager, 0u, &message) == HA_ERR_DISCONNECTED);
   assert(haip_connection_manager_close_slot(&manager, 1u) == HA_ERR_INVALID_ARGUMENT);
   assert(close(broker_pair[1]) == 0);
