@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "hyperapps/haip_unix_server.h"
 #include "hyperapps/haip_unix.h"
 
@@ -53,8 +53,7 @@ ha_status_t haip_unix_server_open(haip_unix_server_t *server,
   if (fd < 0) return HA_ERR_IO;
   flags = fcntl(fd, F_GETFL, 0);
   if (flags < 0 ||
-      fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 ||
-      0) {
+      fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
     (void)close(fd);
     return HA_ERR_IO;
   }
@@ -122,7 +121,6 @@ ha_status_t haip_unix_server_accept(haip_unix_server_t *server,
   {
     int descriptor_flags = fcntl(client_fd, F_GETFD, 0);
     if (descriptor_flags < 0 || (descriptor_flags & FD_CLOEXEC) == 0) {
-    (void)close(client_fd);
       (void)close(client_fd);
       return HA_ERR_IO;
     }
