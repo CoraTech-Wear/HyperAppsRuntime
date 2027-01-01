@@ -176,7 +176,7 @@ int main(void) {
   assert(slot.fd == broker_pair[0]);
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(slot.fd == -1);
-  assert(slot.trusted_app_id[0] == '\\0');
+  assert(slot.trusted_app_id[0] == '\0');
   assert(haip_connection_manager_close_slot(&manager, 0u) == HA_OK);
   assert(haip_connection_manager_send(&manager, 0u, &message) == HA_ERR_DISCONNECTED);
   assert(haip_connection_manager_close_slot(&manager, 1u) == HA_ERR_INVALID_ARGUMENT);
