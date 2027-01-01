@@ -81,10 +81,40 @@ ha_status_t ha_module_pending_init(
   memset(storage, 0, capacity * sizeof(*storage));
   pending->entries = storage;
   pending->capacity = capacity;
+  pending->next_runtime_request_id = 1u;
   pending->cancel_dispatch = cancel_dispatch;
   pending->cancel_context = cancel_context;
   pending->initialized = 1u;
   return HA_OK;
+}
+
+ha_status_t ha_module_pending_allocate_id(
+    ha_module_pending_t *pending, ha_module_request_id_t *out_request_id) {
+  size_t attempt;
+  if (pending == NULL || pending->initialized == 0u ||
+      out_request_id == NULL) return HA_ERR_INVALID_ARGUMENT;
+
+  /* At most capacity IDs can be occupied, so capacity + 1 probes suffice. */
+  for (attempt = 0u; attempt <= pending->capacity; ++attempt) {
+    ha_module_request_id_t candidate = pending->next_runtime_request_id;
+    size_t i;
+    int in_use = 0;
+    if (candidate == 0u) candidate = 1u;
+    pending->next_runtime_request_id =
+        candidate == UINT64_MAX ? 1u : candidate + 1u;
+    for (i = 0u; i < pending->capacity; ++i) {
+      if (pending->entries[i].active != 0u &&
+          pending->entries[i].runtime_request_id == candidate) {
+        in_use = 1;
+        break;
+      }
+    }
+    if (!in_use) {
+      *out_request_id = candidate;
+      return HA_OK;
+    }
+  }
+  return HA_ERR_LIMIT;
 }
 
 ha_status_t ha_module_pending_add(
