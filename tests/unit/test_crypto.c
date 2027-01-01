@@ -16,7 +16,7 @@ int main(void) {
   assert(ha_crypto_sha256("", 0u, digest) == HA_OK);
   assert(memcmp(digest, empty_sha, sizeof(digest)) == 0);
   assert(ha_crypto_sha256("abc", 3u, digest) == HA_OK);
-  assert(digest[0] == 0xbau && digest[31] == 0xfcu);
+  assert(digest[0] == 0xbau && digest[31] == 0xadu);
   assert(ha_crypto_hmac_sha256("key", 3u, "The quick brown fox jumps over the lazy dog",
                                43u, digest) == HA_OK);
   assert(digest[0] != 0u);

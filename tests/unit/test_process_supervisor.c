@@ -94,9 +94,14 @@ int main(void) {
     options.environment = envp;
     options.working_directory = "/tmp";
     assert(pipe(inherited) == 0);
-    inherited_fd = inherited[0];
     assert(write(inherited[1], "inherited\n", 10u) == 10);
     assert(close(inherited[1]) == 0);
+    inherited_fd = inherited[0];
+    if (inherited_fd != 3) {
+      assert(dup2(inherited_fd, 3) == 3);
+      assert(close(inherited_fd) == 0);
+      inherited_fd = 3;
+    }
     options.inherited_fds = &inherited_fd;
     options.inherited_fd_count = 1u;
     assert(ha_process_start_ex(&supervisor, "/bin/sh", args,
@@ -112,7 +117,7 @@ int main(void) {
     assert(state == HA_PROCESS_EXITED);
     assert(exit_code == 0);
     assert(ha_process_release(&supervisor, process) == HA_OK);
-    assert(close(inherited[0]) == 0);
+    assert(close(inherited_fd) == 0);
   }
   puts("Linux process supervisor tests passed");
   return 0;
