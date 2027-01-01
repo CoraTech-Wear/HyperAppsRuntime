@@ -212,6 +212,10 @@ if(HA_BUILD_TESTS)
     add_test(NAME runtime-launch-broker-linux COMMAND ha_launch_broker_linux_tests)
     if(HA_BUILD_DAEMON)
       add_executable(ha_daemon_integration_tests tests/integration/test_daemon.c)
+      target_include_directories(ha_daemon_integration_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include)
+      target_link_libraries(ha_daemon_integration_tests PRIVATE
+        HyperAppsRuntime::Core)
       add_test(NAME runtime-daemon-lifecycle
         COMMAND ha_daemon_integration_tests $<TARGET_FILE:hyperapps-runtime>)
       set_tests_properties(runtime-daemon-lifecycle PROPERTIES TIMEOUT 10)
