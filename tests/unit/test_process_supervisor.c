@@ -4,6 +4,9 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <string.h>
 #include <time.h>
 
@@ -50,6 +53,28 @@ int main(void) {
   assert(ha_process_get_status(&supervisor, process, &state, &exit_code, &term_signal) == HA_ERR_NOT_FOUND);
 
   assert(ha_process_start(&supervisor, "/definitely/not/a/program", args, &process) == HA_ERR_PERMISSION);
+
+  /*
+   * An executable regular file with an invalid format passes the preflight
+   * stat/access checks but execv() fails. The CLOEXEC error pipe must report
+   * that failure instead of treating an interrupted/short errno write as
+   * successful process startup.
+   */
+  {
+    char bad_path[] = "/tmp/ha-process-invalid-XXXXXX";
+    char *bad_args[2];
+    const char invalid_contents[] = "not an executable format\n";
+    int bad_fd = mkstemp(bad_path);
+    assert(bad_fd >= 0);
+    assert(write(bad_fd, invalid_contents, sizeof(invalid_contents) - 1u) ==
+           (ssize_t)(sizeof(invalid_contents) - 1u));
+    assert(fchmod(bad_fd, 0700) == 0);
+    assert(close(bad_fd) == 0);
+    bad_args[0] = bad_path;
+    bad_args[1] = NULL;
+    assert(ha_process_start(&supervisor, bad_path, bad_args, &process) == HA_ERR_IO);
+    assert(unlink(bad_path) == 0);
+  }
   puts("Linux process supervisor tests passed");
   return 0;
 }
