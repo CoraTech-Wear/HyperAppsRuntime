@@ -25,6 +25,7 @@ set(HA_CORE_SOURCES
   src/core/app_registry.c
   src/core/app_registry_loader.c
   src/core/launch_registry.c
+  src/core/native_har.c
   src/ipc/broker_control.c
   src/ipc/module_abi.c
   src/ipc/module_codec.c
@@ -130,6 +131,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_launch_registry_tests tests/unit/test_launch_registry.c)
   target_link_libraries(ha_launch_registry_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-launch-registry COMMAND ha_launch_registry_tests)
+  add_executable(ha_native_har_tests tests/unit/test_native_har.c)
+  target_link_libraries(ha_native_har_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-native-har COMMAND ha_native_har_tests)
   add_executable(ha_app_registry_tests tests/unit/test_app_registry.c)
   target_link_libraries(ha_app_registry_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-app-registry COMMAND ha_app_registry_tests)
