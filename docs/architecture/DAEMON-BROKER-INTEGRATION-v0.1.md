@@ -20,7 +20,7 @@ The following are directly reflected in the current implementation:
 2. The daemon currently blocks in `haip_connection_manager_poll_once(..., 250)`. This poller owns its own `poll()` call and does not include Broker control descriptors or process lifecycle descriptors.
 3. `haip_connection_manager_adopt_broker_channel()` attaches a descriptor to a free slot and stores a trusted app ID, but does not retain a launch nonce, Broker epoch, PID, or launch-registry reference in the slot.
 4. The connection manager has only a public close-all operation. Its internal slot-close routine is private, and peer EOF/error closes a slot without a daemon lifecycle callback.
-5. `ha_launch_registry_match()` marks a launch entry as channel-registered before returning the trusted app ID. The registry provides PID and epoch revocation, but no slot association or channel-close operation.
+5. The launch registry now exposes `begin_match()`, `commit_match()`, and `abort_match()`: a matching launch can be reserved, then committed only after descriptor adoption succeeds, or aborted on adoption failure. The compatibility `match()` helper still performs begin+commit immediately. The registry provides PID and epoch revocation, but no slot association or channel-close operation.
 6. `ha_process_supervisor_poll()` invokes an owner-thread callback after reaping, but the callback receives only the PID.
 7. The Broker transport primitives authenticate the accepted control peer's kernel UID/GID against caller-supplied policy and reject a Broker UID equal to the ordinary-app UID. They do not authenticate the daemon's configuration or load installer records.
 
@@ -96,7 +96,7 @@ The only permitted launch sequence is:
 11. Adopt the server-side endpoint into a free HAIP slot.
 12. Record the exact HAIP slot index against the matched launch entry. If slot adoption or mapping fails, close the received FD and revoke/terminate the launch; do not leave a half-registered launch.
 
-The registry match must not be consumed irreversibly before the daemon knows it can complete slot adoption. Current `ha_launch_registry_match()` marks `channel_registered` during matching; either add a two-phase validate/commit operation or provide a rollback operation with well-defined failure semantics.
+The registry match must not be consumed irreversibly before the daemon knows it can complete slot adoption. The core now provides two-phase `ha_launch_registry_begin_match()` / `commit_match()` / `abort_match()` operations. The daemon integration must call `begin_match()` before adoption, then `commit_match()` only after the slot and mapping are established; every failure path must call `abort_match()` (and close any adopted descriptor/slot). The legacy `ha_launch_registry_match()` remains a convenience begin+commit operation and must not be used by the future descriptor-adoption transaction.
 
 ## 7. Slot-to-launch mapping and revocation
 
