@@ -18,8 +18,13 @@ int main(void) {
   registration.child_pid = 42u;
   memcpy(registration.launch_nonce, nonce, sizeof(nonce));
   assert(ha_launch_registry_match(&registry, &registration, 8u, &trusted) == HA_ERR_PERMISSION);
-  assert(ha_launch_registry_match(&registry, &registration, 7u, &trusted) == HA_OK);
+  /* A failed FD adoption can abort the reservation and retry safely. */
+  assert(ha_launch_registry_begin_match(&registry, &registration, 7u, &trusted) == HA_OK);
   assert(strcmp(trusted, "reader.app") == 0);
+  assert(ha_launch_registry_begin_match(&registry, &registration, 7u, &trusted) == HA_ERR_PERMISSION);
+  assert(ha_launch_registry_abort_match(&registry, &registration, 7u) == HA_OK);
+  assert(ha_launch_registry_begin_match(&registry, &registration, 7u, &trusted) == HA_OK);
+  assert(ha_launch_registry_commit_match(&registry, &registration, 7u) == HA_OK);
   assert(ha_launch_registry_match(&registry, &registration, 7u, &trusted) == HA_ERR_PERMISSION);
   assert(ha_launch_registry_revoke_pid(&registry, 42u) == 1u);
   assert(ha_launch_registry_match(&registry, &registration, 7u, &trusted) == HA_ERR_PERMISSION);
