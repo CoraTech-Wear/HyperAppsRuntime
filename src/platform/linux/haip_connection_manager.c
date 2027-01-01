@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -335,6 +336,9 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
       if (status == HA_OK) {
         status = haip_manager_handle_frame(manager, slot_index, frame_size);
         if (status != HA_OK) {
+          (void)fprintf(stderr,
+              "HAIP: protocol frame rejected status=%d slot=%zu\n",
+              status, slot_index);
           haip_manager_close_slot(manager, slot_index, slot,
                                   HAIP_CONNECTION_CLOSED_PROTOCOL_ERROR);
         }
