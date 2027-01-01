@@ -313,10 +313,20 @@ ha_status_t haip_connection_manager_poll_once(haip_connection_manager_t *manager
   return processed > 0 ? HA_OK : HA_ERR_BUSY;
 }
 
+ha_status_t haip_connection_manager_close_slot(
+    haip_connection_manager_t *manager, size_t slot_index) {
+  if (manager == NULL || manager->slots == NULL ||
+      slot_index >= manager->slot_count) {
+    return HA_ERR_INVALID_ARGUMENT;
+  }
+  haip_manager_close_slot(&manager->slots[slot_index]);
+  return HA_OK;
+}
+
 void haip_connection_manager_close_all(haip_connection_manager_t *manager) {
   size_t i;
   if (manager == NULL || manager->slots == NULL) return;
   for (i = 0u; i < manager->slot_count; i++) {
-    haip_manager_close_slot(&manager->slots[i]);
+    (void)haip_connection_manager_close_slot(manager, i);
   }
 }
