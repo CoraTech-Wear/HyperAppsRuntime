@@ -53,6 +53,7 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
   int pipefd[2];
   pid_t pid;
   int child_errno = 0;
+  size_t child_errno_offset = 0u;
   ssize_t n;
   ha_process_slot_t *slot = NULL;
   if (s == NULL || executable == NULL || argv == NULL || argv[0] == NULL ||
@@ -84,13 +85,34 @@ ha_status_t ha_process_start(ha_process_supervisor_t *s, const char *executable,
     (void)close(pipefd[0]);
     execv(executable, argv);
     child_errno = errno;
-    (void)write(pipefd[1], &child_errno, sizeof(child_errno));
+    child_errno_offset = 0u;
+    while (child_errno_offset < sizeof(child_errno)) {
+      ssize_t written = write(pipefd[1],
+          (const unsigned char *)&child_errno + child_errno_offset,
+          sizeof(child_errno) - child_errno_offset);
+      if (written > 0) {
+        child_errno_offset += (size_t)written;
+        continue;
+      }
+      if (written < 0 && errno == EINTR) continue;
+      break;
+    }
     _exit(127);
   }
   (void)close(pipefd[1]);
-  do { n = read(pipefd[0], &child_errno, sizeof(child_errno)); } while (n < 0 && errno == EINTR);
+  /*
+   * EOF with zero bytes means exec() closed the CLOEXEC pipe successfully.
+   * Any bytes (complete errno or truncated protocol) mean launch failure.
+   */
+  do {
+    n = read(pipefd[0],
+        (unsigned char *)&child_errno + child_errno_offset,
+        sizeof(child_errno) - child_errno_offset);
+    if (n > 0) child_errno_offset += (size_t)n;
+  } while ((n > 0 && child_errno_offset < sizeof(child_errno)) ||
+           (n < 0 && errno == EINTR));
   (void)close(pipefd[0]);
-  if (n != 0) {
+  if (n < 0 || child_errno_offset != 0u) {
     int wait_status;
     if (n < 0) (void)kill(pid, SIGKILL);
     while (waitpid(pid, &wait_status, 0) < 0 && errno == EINTR) { }
