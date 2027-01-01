@@ -100,6 +100,15 @@ The registry match must not be consumed irreversibly before the daemon knows it 
 
 ## 7. Slot-to-launch mapping and revocation
 
+The Launch Registry now supports explicit adopted-slot binding:
+
+- `ha_launch_registry_bind_slot()` binds a committed launch tuple to one exact
+  HAIP slot index.
+- `ha_launch_registry_unbind_slot()` clears only that slot mapping on HAIP
+  EOF/error/explicit close.
+- Child-exit and Broker-epoch cleanup continue to revoke launch records
+  independently of channel binding.
+
 The daemon must maintain a bounded mapping for each adopted slot:
 
 - slot index;

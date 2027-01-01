@@ -170,3 +170,45 @@ size_t ha_launch_registry_revoke_epoch(ha_launch_registry_t *registry,
   }
   return count;
 }
+
+ha_status_t ha_launch_registry_bind_slot(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch,
+    uint32_t slot_index) {
+  ha_launch_entry_t *entry;
+  size_t i;
+  if (registry == NULL || registry->initialized == 0u ||
+      registration == NULL || broker_epoch == 0u)
+    return HA_ERR_INVALID_ARGUMENT;
+  entry = find_registration(registry, registration, broker_epoch);
+  if (entry == NULL || entry->channel_pending != 0u ||
+      entry->channel_registered == 0u || entry->slot_registered != 0u)
+    return HA_ERR_PERMISSION;
+  for (i = 0u; i < registry->capacity; ++i) {
+    if (registry->entries[i].slot_registered != 0u &&
+        registry->entries[i].slot_index == slot_index)
+      return HA_ERR_BUSY;
+  }
+  entry->slot_index = slot_index;
+  entry->slot_registered = 1u;
+  return HA_OK;
+}
+
+ha_status_t ha_launch_registry_unbind_slot(
+    ha_launch_registry_t *registry,
+    uint32_t slot_index) {
+  size_t i;
+  if (registry == NULL || registry->initialized == 0u)
+    return HA_ERR_INVALID_ARGUMENT;
+  for (i = 0u; i < registry->capacity; ++i) {
+    ha_launch_entry_t *entry = &registry->entries[i];
+    if (entry->active != 0u && entry->slot_registered != 0u &&
+        entry->slot_index == slot_index) {
+      entry->slot_index = 0u;
+      entry->slot_registered = 0u;
+      return HA_OK;
+    }
+  }
+  return HA_ERR_NOT_FOUND;
+}

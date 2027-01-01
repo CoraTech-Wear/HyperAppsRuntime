@@ -51,6 +51,7 @@ static ha_process_supervisor_t g_process_supervisor;
 typedef struct daemon_service_context {
   ha_service_router_t *router;
   const ha_app_registry_t *app_registry;
+  ha_launch_registry_t *launch_registry;
 } daemon_service_context_t;
 
 typedef struct daemon_options {
@@ -80,8 +81,13 @@ static void on_haip_close(void *context,
                           haip_connection_manager_t *manager,
                           size_t slot_index,
                           haip_connection_close_reason_t reason) {
-  (void)context;
+  daemon_service_context_t *service_context =
+      (daemon_service_context_t *)context;
   (void)manager;
+  if (service_context != NULL && service_context->launch_registry != NULL) {
+    (void)ha_launch_registry_unbind_slot(
+        service_context->launch_registry, (uint32_t)slot_index);
+  }
   (void)fprintf(stderr, "runtime: HAIP slot closed index=%zu reason=%d\n",
                 slot_index, (int)reason);
 }
@@ -421,6 +427,7 @@ int main(int argc, char **argv) {
                                   ha_service_policy_authorize, &service_policy);
   if (status != HA_OK) goto cleanup;
   service_context.router = &service_router;
+  service_context.launch_registry = &g_launch_registry;
   status = ha_app_registry_init(&app_registry, app_records,
                                 DAEMON_APP_REGISTRY_CAPACITY);
   if (status != HA_OK) goto cleanup;

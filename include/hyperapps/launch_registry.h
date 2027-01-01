@@ -13,10 +13,12 @@ typedef struct ha_launch_entry {
   char app_id[HA_BROKER_APP_ID_SIZE + 1u];
   uint8_t nonce[HA_BROKER_LAUNCH_NONCE_SIZE];
   uint32_t child_pid;
+  uint32_t slot_index;
   uint64_t broker_epoch;
   uint8_t active;
   uint8_t channel_pending;
   uint8_t channel_registered;
+  uint8_t slot_registered;
 } ha_launch_entry_t;
 
 typedef struct ha_launch_registry {
@@ -71,6 +73,17 @@ HA_API size_t ha_launch_registry_revoke_pid(ha_launch_registry_t *registry,
                                              uint32_t child_pid);
 HA_API size_t ha_launch_registry_revoke_epoch(ha_launch_registry_t *registry,
                                                uint64_t broker_epoch);
+
+/* Bind an adopted HAIP slot to an exact committed launch tuple.
+ * Slot 0 is valid, so call only when slot_registered is set. */
+HA_API ha_status_t ha_launch_registry_bind_slot(
+    ha_launch_registry_t *registry,
+    const ha_broker_registration_t *registration,
+    uint64_t broker_epoch,
+    uint32_t slot_index);
+HA_API ha_status_t ha_launch_registry_unbind_slot(
+    ha_launch_registry_t *registry,
+    uint32_t slot_index);
 
 #ifdef __cplusplus
 }

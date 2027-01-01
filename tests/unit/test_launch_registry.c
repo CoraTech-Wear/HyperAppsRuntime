@@ -25,6 +25,10 @@ int main(void) {
   assert(ha_launch_registry_abort_match(&registry, &registration, 7u) == HA_OK);
   assert(ha_launch_registry_begin_match(&registry, &registration, 7u, &trusted) == HA_OK);
   assert(ha_launch_registry_commit_match(&registry, &registration, 7u) == HA_OK);
+  assert(ha_launch_registry_bind_slot(&registry, &registration, 7u, 0u) == HA_OK);
+  assert(ha_launch_registry_bind_slot(&registry, &registration, 7u, 1u) == HA_ERR_PERMISSION);
+  assert(ha_launch_registry_unbind_slot(&registry, 0u) == HA_OK);
+  assert(ha_launch_registry_unbind_slot(&registry, 0u) == HA_ERR_NOT_FOUND);
   assert(ha_launch_registry_match(&registry, &registration, 7u, &trusted) == HA_ERR_PERMISSION);
   /* Public callers may construct the registration directly; reject an
    * unterminated app_id before any string comparison. */
