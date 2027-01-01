@@ -45,6 +45,8 @@ int main(void) {
 
   assert(haip_unix_server_open(&server, path, 4) == HA_OK);
   assert(server.fd >= 0);
+  flags = fcntl(server.fd, F_GETFD, 0);
+  assert(flags >= 0 && (flags & FD_CLOEXEC) != 0);
   assert(access(path, F_OK) == 0);
   {
     struct stat socket_info;
