@@ -17,22 +17,16 @@ ha_status_t ha_secure_random_bytes(void *buffer, size_t length) {
    * This keeps the runtime buildable against older glibc/uClibc headers
    * and symbol sets while still obtaining bytes from the OS CSPRNG.
    */
-  fd = open("/dev/urandom", O_RDONLY
-#ifdef O_CLOEXEC
-            | O_CLOEXEC
-#endif
-  );
-  if (fd < 0) return HA_ERR_IO;
-
 #ifndef O_CLOEXEC
-  {
-    int flags = fcntl(fd, F_GETFD, 0);
-    if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
-      (void)close(fd);
-      return HA_ERR_IO;
-    }
-  }
+#error "Linux O_CLOEXEC support is required for secure random descriptors"
 #endif
+
+  /*
+   * O_CLOEXEC is set atomically by open(). Do not fall back to fcntl()
+   * after open(), which would reintroduce a fork/exec descriptor leak race.
+   */
+  fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return HA_ERR_IO;
 
   while (offset < length) {
     ssize_t count = read(fd, out + offset, length - offset);
