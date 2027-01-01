@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -37,13 +38,8 @@ ha_status_t ha_broker_linux_open_control_listener(
   if (out_listener_fd == NULL || backlog <= 0 ||
       !valid_control_name(name, &name_length)) return HA_ERR_INVALID_ARGUMENT;
   *out_listener_fd = -1;
-  fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+  fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   if (fd < 0) return HA_ERR_IO;
-  flags = fcntl(fd, F_GETFD);
-  if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
-    (void)close(fd);
-    return HA_ERR_IO;
-  }
   flags = fcntl(fd, F_GETFL);
   if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
     (void)close(fd);
@@ -67,7 +63,7 @@ static int set_fd_flags(int fd) {
   int descriptor_flags = fcntl(fd, F_GETFD, 0);
   int status_flags = fcntl(fd, F_GETFL, 0);
   if (descriptor_flags < 0 || status_flags < 0 ||
-      fcntl(fd, F_SETFD, descriptor_flags | FD_CLOEXEC) < 0 ||
+      (descriptor_flags & FD_CLOEXEC) == 0 ||
       fcntl(fd, F_SETFL, status_flags | O_NONBLOCK) < 0) return -1;
   return 0;
 }
@@ -122,11 +118,16 @@ ha_status_t ha_broker_linux_accept_control(
                  &listener_type_size) < 0 || listener_type != SOCK_SEQPACKET)
     return HA_ERR_INVALID_ARGUMENT;
   /*
-   * accept()+fcntl() is used instead of accept4() so older libc headers and
-   * runtimes can build this adapter. The broker is expected to serialize
-   * descriptor creation with process spawning.
+   * Invoke the Linux accept4 syscall directly: this avoids a libc accept4()
+   * dependency while making CLOEXEC atomic with descriptor creation.
    */
-  fd = accept(listener_fd, NULL, NULL);
+#if defined(SYS_accept4)
+  fd = (int)syscall(SYS_accept4, listener_fd, NULL, NULL,
+                    SOCK_CLOEXEC | SOCK_NONBLOCK);
+#else
+  errno = ENOSYS;
+  fd = -1;
+#endif
   if (fd < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
                          ? HA_ERR_BUSY : HA_ERR_IO;
   if (set_fd_flags(fd) < 0) {
@@ -190,7 +191,7 @@ ha_status_t ha_broker_linux_receive_registration(
   message.msg_control = ancillary.bytes;
   message.msg_controllen = sizeof(ancillary.bytes);
   do {
-    received = recvmsg(control_fd, &message, 0);
+    received = recvmsg(control_fd, &message, MSG_CMSG_CLOEXEC);
   } while (received < 0 && errno == EINTR);
   if (received < 0) return HA_ERR_IO;
 
