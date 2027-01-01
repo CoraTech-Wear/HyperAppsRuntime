@@ -37,6 +37,7 @@ HyperVM is the WASM execution subsystem. The initial engine is WAMR behind a pri
 - Optional Unix listener lifecycle API: bind/listen without replacing existing paths, accept nonblocking close-on-exec clients, and inode-checked cleanup.
 - Bounded poll-driven HAIP connection manager with per-client RX/TX buffers, SO_PEERCRED identity resolver, secure-session-ID callback, hello/welcome gate, and request callback dispatch.
 - Host-neutral bounded Service Manager API with shared service instances, reference tracking, synchronous dispatch, and explicit idle reclamation.
+- Trusted app registry file loader (v1 format): strict schema, owner/permission/symlink/size checks, safe single-descriptor read and unit tests. See [App Registry File Format](docs/architecture/APP-REGISTRY-FORMAT-v0.1.md).
 - Optional Linux Process Supervisor with argv-only execution, bounded child slots, graceful-stop escalation, and explicit child reaping.
 - Optional Linux `hyperapps-runtime` foreground Daemon bootstrap with a single-instance lock, private runtime directory, stale-socket handling, signal shutdown, and bounded HAIP connection loop.
 - Connection manager tests cover peer identity resolution, handshake, request dispatch, and response framing.
@@ -45,7 +46,7 @@ HyperVM is the WASM execution subsystem. The initial engine is WAMR behind a pri
 - GCC/Clang CI build and test workflow, including the minimal-feature configuration.
 - Architecture Specification, Client SDK/HAIP boundary document, and HyperFile migration plan.
 
-The installed-app credential registry, service-level authorization, client connect/reconnect lifecycle, request routing, task service, filesystem/network services, and HyperUI renderer and host adapters are **planned and not yet implemented**. The optional Linux Daemon is currently bootstrap/lifecycle groundwork, not a usable application IPC endpoint: it deliberately rejects all clients until trusted installed-app identity mapping and authorization are implemented. See the GitHub issues for executable milestones.
+The trusted app registry **file loader** is implemented, but it is not wired into the Daemon yet; service-level authorization, client connect/reconnect lifecycle, request routing, task service, filesystem/network services, and HyperUI renderer and host adapters are **planned and not yet implemented**. The optional Linux Daemon is currently bootstrap/lifecycle groundwork, not a usable application IPC endpoint: it deliberately rejects all clients until trusted installed-app identity mapping and authorization are implemented. See the GitHub issues for executable milestones.
 
 ## Build
 
