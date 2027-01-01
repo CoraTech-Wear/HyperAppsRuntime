@@ -118,3 +118,88 @@ jobs:
           arm-linux-gnueabihf-gcc -print-sysroot
           arm-linux-gnueabihf-gcc -print-file-name=libc.so
           echo "CI sysroot is the Ubuntu cross-toolchain sysroot; this is not an E7Pro/uClibc or X5/glibc-2.23 validation."
+
+  e7pro-uclibc:
+    name: E7Pro Bootlin uClibc-ng cross-build
+    runs-on: ubuntu-latest
+    env:
+      TOOLCHAIN_NAME: armv7-eabihf--uclibc--stable-2024.05-1
+      BOOTLIN_BASE: https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Bootlin uClibc-ng toolchain
+        uses: actions/cache@v4
+        with:
+          path: .toolchain-cache
+          key: bootlin-${{ env.TOOLCHAIN_NAME }}
+      - name: Download and verify Bootlin toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p .toolchain-cache
+          archive=".toolchain-cache/${TOOLCHAIN_NAME}.tar.xz"
+          checksum=".toolchain-cache/${TOOLCHAIN_NAME}.sha256"
+          if [ ! -f "$archive" ]; then
+            curl -fL --retry 3 -o "$archive" "${BOOTLIN_BASE}/${TOOLCHAIN_NAME}.tar.xz"
+          fi
+          curl -fLsS --retry 3 -o "$checksum" "${BOOTLIN_BASE}/${TOOLCHAIN_NAME}.sha256"
+          (cd .toolchain-cache && sha256sum -c "${TOOLCHAIN_NAME}.sha256")
+      - name: Extract and configure toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=".toolchain-cache/${TOOLCHAIN_NAME}"
+          if [ ! -d "$toolchain" ]; then
+            mkdir -p "$toolchain"
+            tar -xf ".toolchain-cache/${TOOLCHAIN_NAME}.tar.xz" \
+              -C "$toolchain" --strip-components=1
+          fi
+          compiler=$(find "$toolchain" \( -type f -o -type l \) \
+            -name '*-gcc' -print | head -n 1)
+          test -n "$compiler"
+          echo "HA_E7PRO_CC=$PWD/$compiler" >> "$GITHUB_ENV"
+      - name: Configure and build
+        run: |
+          "$HA_E7PRO_CC" -dumpmachine
+          "$HA_E7PRO_CC" --version
+          "$HA_E7PRO_CC" -print-sysroot
+          cmake -S . -B build-e7pro \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/e7pro-armv7-uclibc.cmake \
+            -DHA_BUILD_TESTS=OFF -DHA_BUILD_SHARED=OFF \
+            -DHA_ENABLE_UNIX_SOCKET=ON -DHA_ENABLE_PROCESS_MANAGER=ON \
+            -DHA_BUILD_DAEMON=ON -DHA_BUILD_NATIVE_EXAMPLE=ON
+          cmake --build build-e7pro --parallel 2
+      - name: Package and audit uClibc ELF
+        run: |
+          cmake --install build-e7pro --prefix "$PWD/e7pro-uclibc-artifact"
+          mkdir -p e7pro-uclibc-artifact/config
+          sha256sum e7pro-uclibc-artifact/bin/hyperapps-runtime \
+            > e7pro-uclibc-artifact/bin/hyperapps-runtime.sha256
+          sh scripts/verify-e7pro-uclibc-elf.sh \
+            e7pro-uclibc-artifact/bin/hyperapps-runtime
+          cat > e7pro-uclibc-artifact/build-info.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "target": "e7pro-rv1106g3-armv7-uclibc",
+            "abi": "EABI5 hard-float",
+            "toolchain_source": "Bootlin ${TOOLCHAIN_NAME}",
+            "verification_scope": "Bootlin uClibc-ng ELF/build audit only; not device verified",
+            "artifact_status": "E7PRO UCLIBC CROSS-BUILD PASS / NOT DEVICE VERIFIED"
+          }
+          EOF
+          cat > e7pro-uclibc-artifact/manifest.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "files": [
+              "bin/hyperapps-runtime",
+              "bin/hyperapps-runtime.sha256",
+              "build-info.json",
+              "config/"
+            ]
+          }
+          EOF
+      - name: Upload E7Pro uClibc artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: e7pro-uclibc-artifact-${{ github.sha }}
+          path: e7pro-uclibc-artifact
+          if-no-files-found: error
