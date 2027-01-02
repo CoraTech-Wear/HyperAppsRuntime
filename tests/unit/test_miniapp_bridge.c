@@ -86,6 +86,9 @@ int main(void) {
                                   on_complete, &completion,
                                   &request_id) == HA_ERR_LIMIT);
   }
+  assert(ha_miniapp_bridge_call(bridge, "runtime", "getStatus", "{}", 2u,
+                                on_complete, &completion,
+                                &request_id) == HA_OK);
   assert(ha_miniapp_bridge_disconnect(bridge) == HA_OK);
   assert(completion.calls == 3u &&
          completion.status == HA_ERR_DISCONNECTED);
