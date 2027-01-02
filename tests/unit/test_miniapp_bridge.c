@@ -78,10 +78,14 @@ int main(void) {
   assert(ha_miniapp_bridge_cancel(bridge, request_id) == HA_OK);
   assert(transport.cancels == 1u);
   assert(completion.calls == 2u && completion.status == HA_ERR_CANCELLED);
-  assert(ha_miniapp_bridge_call(bridge, "runtime", "getStatus",
-                                "{\"too\":\"large\"}", 15u,
-                                on_complete, &completion,
-                                &request_id) == HA_OK);
+  {
+    char oversized[65];
+    memset(oversized, 'x', sizeof(oversized));
+    assert(ha_miniapp_bridge_call(bridge, "runtime", "getStatus",
+                                  oversized, sizeof(oversized),
+                                  on_complete, &completion,
+                                  &request_id) == HA_ERR_LIMIT);
+  }
   assert(ha_miniapp_bridge_disconnect(bridge) == HA_OK);
   assert(completion.calls == 3u &&
          completion.status == HA_ERR_DISCONNECTED);
