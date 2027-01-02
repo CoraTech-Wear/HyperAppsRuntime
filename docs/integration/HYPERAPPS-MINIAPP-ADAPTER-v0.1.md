@@ -70,6 +70,19 @@ The first adapter milestone should expose only these operations:
 
 The bridge must report an unsupported capability rather than silently falling back to direct privileged access.
 
+## 3.1 Host-neutral C bridge SDK
+
+The first reusable C bridge surface is now present:
+
+- Public header: `include/hyperapps/miniapp_bridge.h`
+- Implementation: `src/bridge/miniapp_bridge.c`
+- Unit test: `tests/unit/test_miniapp_bridge.c`
+- Public API prefix: `ha_miniapp_bridge_*`
+
+The SDK wraps the existing asynchronous client and adds a host-facing JSON size limit. It is intentionally independent of QuickJS, WebView, MiniApp UI code, and platform socket APIs. A host supplies non-blocking send/cancel callbacks and forwards decoded responses through the owner-thread delivery function.
+
+This is the reusable bridge core, not yet a complete deployable MiniApp integration: a concrete authenticated platform transport, JS-engine binding, service implementations, and target-device packaging remain separate work.
+
 ## 4. Request and completion contract
 
 - Every request has a monotonically allocated, non-zero request ID within the client session.
@@ -117,7 +130,7 @@ No user data is moved or deleted during adapter rollout. Existing bookshelf and 
 
 ## 8. Current integration blockers
 
-- The MiniApp frontend/native-bridge source repository has not yet been identified in the accessible organization repositories. The repository `CoraTech-Wear/hyperapps-repo` is the app index, not the frontend source tree.
+- The MiniApp frontend source is in the user's HyperFile repository; the frontend adapter still needs to be wired there. The repository `CoraTech-Wear/hyperapps-repo` is only the app index.
 - Runtime FileKit currently has an SDK facade and unit tests, but the complete `runtime.files` Daemon service (including read/write data transport) must be implemented before filesystem migration.
 - The exact platform-specific trusted launch/broker handoff must be wired into the MiniApp host bridge; a normal JS socket client is insufficient.
 
