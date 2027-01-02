@@ -40,6 +40,7 @@ set(HA_CORE_SOURCES
   src/service/crypto.c
   src/service/net.c
   src/client/client.c
+  src/bridge/miniapp_bridge.c
   src/kits/filekit.c
   src/ipc/haip.c
   src/ipc/haip_message.c
@@ -191,6 +192,9 @@ if(HA_BUILD_TESTS)
   add_executable(ha_client_tests tests/unit/test_client.c)
   target_link_libraries(ha_client_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-client COMMAND ha_client_tests)
+  add_executable(ha_miniapp_bridge_tests tests/unit/test_miniapp_bridge.c)
+  target_link_libraries(ha_miniapp_bridge_tests PRIVATE HyperAppsRuntime::Core)
+  add_test(NAME runtime-miniapp-bridge COMMAND ha_miniapp_bridge_tests)
   add_executable(ha_haip_message_tests tests/unit/test_haip_message.c)
   target_link_libraries(ha_haip_message_tests PRIVATE HyperAppsRuntime::Core)
   add_test(NAME runtime-haip-message COMMAND ha_haip_message_tests)
